@@ -1,0 +1,249 @@
+"""Trusted local broker. No secret-read API is exposed."""
+import base64, hashlib, hmac, json, os, re, secrets, sqlite3, time, uuid
+from pathlib import Path
+from contextlib import contextmanager
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+class VaultError(Exception):
+    def __init__(self, code, status=400):
+        self.code, self.status = code, status
+
+def now(): return int(time.time())
+def token(): return secrets.token_urlsafe(32)
+def digest(value): return hashlib.sha256(value.encode()).hexdigest()
+def identifier(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}", value):
+        raise VaultError("invalid_identifier")
+    return value
+
+# Immutable destinations/operations. No caller-supplied URL, headers, arguments or subprocess.
+OPERATIONS = {"demo.verify": "local:synthetic-service", "github.publish": "https://api.github.com"}
+
+class Vault:
+    def __init__(self, directory):
+        self.directory = Path(directory)
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.directory.stat().st_mode & 0o077:
+            raise RuntimeError("vault directory must be private (0700)")
+        self.db = self.directory / "vault.sqlite3"
+        self.key_path = self.directory / "master.key"
+        if not self.key_path.exists():
+            if self.db.exists(): raise RuntimeError("missing key: restore backup")
+            fd = os.open(self.key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as f: f.write(AESGCM.generate_key(bit_length=256))
+        if self.key_path.stat().st_mode & 0o077: raise RuntimeError("key must be private")
+        self.key = self.key_path.read_bytes()
+        if not self.db.exists():
+            fd = os.open(self.db, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(fd)
+        with self.tx() as c:
+            c.executescript("""
+            create table if not exists meta(name text primary key, value text not null);
+            create table if not exists secret(ref text primary key, nonce blob, ciphertext blob);
+            create table if not exists developer_policy(sid text primary key,policy text not null,used integer not null);
+            create table if not exists github_consumed(ref text primary key, request_id text not null);
+            create table if not exists github_key(ref text primary key, nonce blob, ciphertext blob);
+            create table if not exists session_purpose(id text primary key, purpose text not null);
+            create table if not exists github_job(ref text primary key, description text not null);
+            create table if not exists agent(id text primary key, revoked integer default 0);
+            create table if not exists session(id text primary key, agent text, context text, token_hash text, expires integer, revoked integer default 0);
+            create table if not exists grant_rule(agent text, session text, ref text, operation text, primary key(agent,session,ref,operation));
+            create table if not exists request(id text primary key, agent text, session text, ref text, operation text, destination text, status text, expires integer, created integer);
+            create table if not exists audit(seq integer primary key autoincrement, timestamp integer, actor text, event text, request_id text, detail text, previous text, mac text);
+            """)
+    @contextmanager
+    def tx(self):
+        c = sqlite3.connect(self.db, isolation_level=None, timeout=15)
+        c.row_factory = sqlite3.Row
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            yield c
+            if c.in_transaction: c.commit()
+        except BaseException:
+            if c.in_transaction: c.rollback()
+            raise
+        finally: c.close()
+    def bootstrap(self):
+        with self.tx() as c:
+            if c.execute("select 1 from meta where name='owner_hash'").fetchone(): raise VaultError("already_initialized", 409)
+            value = token()
+            c.execute("insert into meta values('owner_hash',?)", (digest(value),))
+            self.audit(c,"owner","initialized")
+            return value
+    def owner(self,c,credential):
+        row = c.execute("select value from meta where name='owner_hash'").fetchone()
+        if not row or not hmac.compare_digest(row[0],digest(credential)): raise VaultError("unauthorized",401)
+    def audit(self,c,actor,event,request_id="",detail=""):
+        prev=c.execute("select mac from audit order by seq desc limit 1").fetchone()
+        previous=prev[0] if prev else ""
+        stamp=now()
+        payload=json.dumps([stamp,actor,event,request_id,detail,previous],separators=(",",":"))
+        mac=hmac.new(self.key,b"audit-v1:"+payload.encode(),hashlib.sha256).hexdigest()
+        c.execute("insert into audit(timestamp,actor,event,request_id,detail,previous,mac) values(?,?,?,?,?,?,?)",(stamp,actor,event,request_id,detail,previous,mac))
+    def verify_audit(self,owner):
+        with self.tx() as c:
+            self.owner(c,owner); prev=""; expected=1
+            for row in c.execute("select * from audit order by seq"):
+                payload=json.dumps([row["timestamp"],row["actor"],row["event"],row["request_id"],row["detail"],row["previous"]],separators=(",",":"))
+                mac=hmac.new(self.key,b"audit-v1:"+payload.encode(),hashlib.sha256).hexdigest()
+                if row["seq"]!=expected or row["previous"]!=prev or not hmac.compare_digest(row["mac"],mac): return False
+                prev=mac; expected+=1
+            return True
+    def put(self,owner,ref,value):
+        ref=identifier(ref)
+        if not isinstance(value,str) or "PRIVATE KEY-----" in value or not 1<=len(value)<=8192: raise VaultError("invalid_secret")
+        nonce=os.urandom(12)
+        with self.tx() as c:
+            self.owner(c,owner)
+            if c.execute("select 1 from secret where ref=?",(ref,)).fetchone(): raise VaultError("reference_exists",409)
+            c.execute("insert into secret values(?,?,?)",(ref,nonce,AESGCM(self.key).encrypt(nonce,value.encode(),("secret-v1:"+ref).encode())))
+            self.audit(c,"owner","secret_created",detail=ref)
+    def import_github_key(self,owner,ref,pem):
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+        ref=identifier(ref)
+        try:
+            k=load_pem_private_key(pem,None)
+            if not isinstance(k,RSAPrivateKey) or k.key_size<2048:raise ValueError()
+        except Exception:raise VaultError("invalid_github_key") from None
+        nonce=os.urandom(12)
+        with self.tx() as c:
+            self.owner(c,owner)
+            if c.execute("select 1 from github_key where ref=?",(ref,)).fetchone():raise VaultError("reference_exists",409)
+            c.execute("insert into github_key values(?,?,?)",(ref,nonce,AESGCM(self.key).encrypt(nonce,pem,("github-key-v1:"+ref).encode())))
+            self.audit(c,"owner","github_key_imported",detail=ref)
+    def put_github_job(self,owner,ref,job):
+        from .github import validate, describe
+        try: validate(job); summary=describe(job)
+        except Exception:raise VaultError("invalid_github_job")
+        ref=identifier(ref); nonce=os.urandom(12)
+        with self.tx() as c:
+            self.owner(c,owner)
+            if c.execute("select 1 from secret where ref=?",(ref,)).fetchone():raise VaultError("reference_exists",409)
+            if not c.execute("select 1 from github_key where ref=?",(job["key_ref"],)).fetchone():raise VaultError("key_missing",404)
+            ciphertext=AESGCM(self.key).encrypt(nonce,json.dumps(job).encode(),("secret-v1:"+ref).encode())
+            c.execute("insert into secret values(?,?,?)",(ref,nonce,ciphertext))
+            c.execute("insert into github_job values(?,?)",(ref,json.dumps(summary)))
+            self.audit(c,"owner","github_job_staged",detail=ref)
+        return summary
+    def register(self,owner,agent):
+        agent=identifier(agent)
+        with self.tx() as c:
+            self.owner(c,owner)
+            if c.execute("select 1 from agent where id=?",(agent,)).fetchone(): raise VaultError("agent_exists",409)
+            c.execute("insert into agent(id) values(?)",(agent,))
+            self.audit(c,"owner","agent_registered",detail=agent)
+    def open_session(self,owner,agent,context,ttl=3600,purpose="demo.verify"):
+        agent=identifier(agent); context=identifier(context)
+        if purpose not in OPERATIONS:raise VaultError("invalid_purpose")
+        if not 1<=ttl<=86400: raise VaultError("invalid_ttl")
+        value=token(); sid=uuid.uuid4().hex
+        with self.tx() as c:
+            self.owner(c,owner)
+            if not c.execute("select 1 from agent where id=? and revoked=0",(agent,)).fetchone(): raise VaultError("agent_missing",404)
+            c.execute("insert into session values(?,?,?,?,?,0)",(sid,agent,context,digest(value),now()+ttl))
+            c.execute("insert into session_purpose values(?,?)",(sid,purpose))
+            self.audit(c,"owner","session_created",detail=sid)
+        return {"session_id":sid,"session_token":value,"expires":now()+ttl}
+    def session(self,c,credential):
+        row=c.execute("select s.* from session s join agent a on a.id=s.agent where s.token_hash=? and s.revoked=0 and a.revoked=0 and s.expires>?",(digest(credential),now())).fetchone()
+        if not row: raise VaultError("unauthorized",401)
+        return row
+    def allow(self,owner,sid,ref,operation):
+        sid=identifier(sid); ref=identifier(ref)
+        if operation not in OPERATIONS: raise VaultError("unsupported_operation")
+        with self.tx() as c:
+            self.owner(c,owner)
+            s=c.execute("select * from session where id=? and revoked=0 and expires>?",(sid,now())).fetchone()
+            if not s or not c.execute("select 1 from secret where ref=?",(ref,)).fetchone(): raise VaultError("scope_missing",404)
+            if c.execute("select 1 from developer_policy where sid=?",(sid,)).fetchone():raise VaultError("immutable_policy",403)
+            if not self.purpose_allows(c,sid,operation):raise VaultError("purpose_denied",403)
+            if operation=="github.publish" and not c.execute("select 1 from github_job where ref=?",(ref,)).fetchone():raise VaultError("scope_missing",404)
+            if operation=="demo.verify" and c.execute("select 1 from github_job where ref=?",(ref,)).fetchone():raise VaultError("scope_missing",404)
+            c.execute("insert or ignore into grant_rule values(?,?,?,?)",(s["agent"],sid,ref,operation))
+            self.audit(c,"owner","scope_granted",detail=f"{sid}:{ref}:{operation}")
+    def revoke(self,owner,sid):
+        sid=identifier(sid)
+        with self.tx() as c:
+            self.owner(c,owner); c.execute("update session set revoked=1 where id=?",(sid,))
+            c.execute("update request set status='revoked' where session=? and status in ('pending','approved')",(sid,))
+            self.audit(c,"owner","session_revoked",detail=sid)
+    def purpose_allows(self,c,sid,operation):
+        row=c.execute("select purpose from session_purpose where id=?",(sid,)).fetchone()
+        return operation==(row[0] if row else "demo.verify")
+    def permitted(self,c,s,ref,operation):
+        return operation in OPERATIONS and self.purpose_allows(c,s["id"],operation) and not (operation=="github.publish" and c.execute("select 1 from github_consumed where ref=?",(ref,)).fetchone()) and c.execute("select 1 from grant_rule where agent=? and session=? and ref=? and operation=?",(s["agent"],s["id"],ref,operation)).fetchone()
+    def request(self,credential,ref,operation,request_id):
+        ref=identifier(ref); operation=identifier(operation); rid=identifier(request_id)
+        with self.tx() as c:
+            s=self.session(c,credential)
+            if c.execute("select 1 from developer_policy where sid=?",(s["id"],)).fetchone() or not self.permitted(c,s,ref,operation):
+                self.audit(c,s["agent"],"denied",rid,"policy_denied"); outcome="denied"
+            elif c.execute("select 1 from request where id=?",(rid,)).fetchone():
+                self.audit(c,s["agent"],"denied",rid,"duplicate_request"); outcome="duplicate"
+            else:
+                c.execute("insert into request values(?,?,?,?,?,?,?,?,?)",(rid,s["agent"],s["id"],ref,operation,OPERATIONS[operation],"pending",min(now()+300,s["expires"]),now()))
+                self.audit(c,s["agent"],"requested",rid); outcome="pending"
+        if outcome!="pending": raise VaultError(outcome,403 if outcome=="denied" else 409)
+        return {"request_id":rid,"status":outcome}
+    def decide(self,owner,rid,approve):
+        rid=identifier(rid)
+        with self.tx() as c:
+            self.owner(c,owner)
+            r=c.execute("select * from request where id=? and status='pending' and expires>?",(rid,now())).fetchone()
+            if not r: raise VaultError("request_not_pending",409)
+            status="approved" if approve else "denied"
+            c.execute("update request set status=? where id=?",(status,rid))
+            self.audit(c,"owner",status,rid)
+        return {"request_id":rid,"status":status}
+    def execute(self,credential,rid):
+        rid=identifier(rid); error=None; result=None
+        with self.tx() as c:
+            s=self.session(c,credential)
+            r=c.execute("select * from request where id=? and session=? and agent=?",(rid,s["id"],s["agent"])).fetchone()
+            if not r or r["status"]!="approved" or r["expires"]<=now() or not self.permitted(c,s,r["ref"],r["operation"]):
+                self.audit(c,s["agent"],"execution_denied",rid); error=VaultError("not_authorized",403)
+            else:
+                # Consume approval and immutable publication job even if decrypt fails.
+                if r["operation"]=="github.publish":c.execute("insert into github_consumed values(?,?)",(r["ref"],rid))
+                c.execute("update request set status='consumed' where id=?",(rid,))
+                self.audit(c,s["agent"],"consumed",rid)
+                c.commit()
+                # Durable consume prevents replay on crash; revoke is not retroactive for in-flight requests.
+                c.execute("BEGIN IMMEDIATE")
+                try:
+                    row=c.execute("select * from secret where ref=?",(r["ref"],)).fetchone()
+                    plaintext=AESGCM(self.key).decrypt(row["nonce"],row["ciphertext"],("secret-v1:"+r["ref"]).encode())
+                    # Demo service verifies that a secret was actually decrypted, but returns no data derived from it.
+                    if not plaintext: raise ValueError()
+                    if r["operation"]=="github.publish":
+                        from .github import publish, describe
+                        job=json.loads(plaintext)
+                        staged=c.execute("select description from github_job where ref=?",(r["ref"],)).fetchone()
+                        if not staged or json.loads(staged[0])!=describe(job):raise ValueError()
+                        key=c.execute("select * from github_key where ref=?",(job["key_ref"],)).fetchone()
+                        if not key:raise ValueError()
+                        pem=AESGCM(self.key).decrypt(key["nonce"],key["ciphertext"],("github-key-v1:"+job["key_ref"]).encode())
+                        result=publish(job,pem)
+                        del pem
+                    else:result={"verified":True,"service":"synthetic-local"}
+                    del plaintext
+                    c.execute("update request set status='succeeded' where id=?",(rid,))
+                    self.audit(c,s["agent"],"succeeded",rid,("token_revoked" if result.get("token_revoked") else "token_revocation_unverified") if r["operation"]=="github.publish" else "")
+                except Exception as exc:
+                    from .github import PublicationUncertain
+                    if isinstance(exc,PublicationUncertain):
+                        c.execute("update request set status='uncertain' where id=?",(rid,))
+                        self.audit(c,s["agent"],"uncertain",rid,"reconcile_provider")
+                        error=VaultError("publication_uncertain",502)
+                    else:
+                        c.execute("update request set status='failed' where id=?",(rid,))
+                        self.audit(c,s["agent"],"failed",rid,"connector_failure")
+                        error=VaultError("connector_failure",502)
+        if error: raise error
+        return {"request_id":rid,"status":"succeeded","result":result}
+    def overview(self,owner):
+        with self.tx() as c:
+            self.owner(c,owner)
+            def rows(q): return [dict(r) for r in c.execute(q)]
+            return {"refs":[r["ref"] for r in rows("select ref from secret")],"agents":rows("select id,revoked from agent"),"sessions":rows("select id,agent,context,expires,revoked from session"),"requests":rows("select request.*,session.context from request join session on request.session=session.id order by created desc"),"github_jobs":[{"ref":r["ref"],"description":json.loads(r["description"])} for r in rows("select * from github_job")],"audit":rows("select seq,timestamp,actor,event,request_id,detail from audit order by seq desc limit 100")}

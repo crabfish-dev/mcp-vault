@@ -1,0 +1,20 @@
+"""Use-only client; scoped session token stays in the caller's configuration."""
+import uuid
+from urllib.parse import urlsplit
+import httpx
+class Client:
+    def __init__(self,base_url,session_token):
+        u=urlsplit(base_url)
+        if u.scheme!="https" and not (u.scheme=="http" and u.hostname in ("127.0.0.1","localhost")):
+            raise ValueError("HTTPS required outside loopback")
+        self.http=httpx.Client(base_url=base_url,headers={"Authorization":"Bearer "+session_token},follow_redirects=False,timeout=10,trust_env=False)
+    def request(self,ref,operation="demo.verify",request_id=None):
+        r=self.http.post("/agent/requests",json={"ref":ref,"operation":operation,"request_id":request_id or uuid.uuid4().hex})
+        return self.result(r)
+    def propose(self,base_sha,files,message,request_id=None):
+        return self.result(self.http.post("/agent/proposals",json={"base_sha":base_sha,"files":files,"message":message,"request_id":request_id or uuid.uuid4().hex}))
+    def execute(self,request_id):return self.result(self.http.post("/agent/requests/"+request_id+"/execute"))
+    @staticmethod
+    def result(r):
+        if r.status_code>=300:return {"status":"rejected","http_status":r.status_code}
+        return r.json()

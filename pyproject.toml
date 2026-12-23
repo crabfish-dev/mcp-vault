@@ -1,0 +1,18 @@
+[project]
+name = "mcp-vault"
+version = "0.5.0"
+description = "Local-first permission broker for AI agents"
+requires-python = ">=3.11"
+dependencies = ["cryptography>=44,<51", "PyJWT[crypto]>=2.10,<3", "fastapi>=0.115,<1", "uvicorn>=0.34,<1", "mcp>=1.20,<2", "httpx>=0.28,<1"]
+[project.scripts]
+mcp-vault = "vault.cli:main"
+mcp-vault-mcp = "vault.mcp_server:main"
+mcp-vault-admin = "vault.admin:main"
+mcp-vault-relay = "vault.relay_cli:main"
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+[tool.setuptools.packages.find]
+include = ["vault*"]
+[tool.setuptools.package-data]
+vault = ["index.html"]

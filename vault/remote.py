@@ -1,0 +1,43 @@
+"""Authenticated stateless Streamable HTTP MCP (custom pre-issued bearer, not OAuth)."""
+from contextvars import ContextVar
+from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.responses import JSONResponse
+from .core import VaultError
+import uuid
+
+credential=ContextVar("credential")
+def create_remote(vault,allowed_hosts=None,allowed_origins=None):
+    mcp=FastMCP("MCP Vault Remote",stateless_http=True,json_response=True,
+                transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True,allowed_hosts=allowed_hosts or ["127.0.0.1:*","localhost:*"],allowed_origins=allowed_origins or []))
+    def safe(fn,*args):
+        try:return fn(credential.get(),*args)
+        except VaultError as e:return {"status":"rejected","code":e.code}
+    @mcp.tool()
+    def request_use(secret_ref:str,operation:str="demo.verify")->dict:
+        """Request a single use of an owner-staged credential or publication job."""
+        return safe(vault.request,secret_ref,operation,uuid.uuid4().hex)
+    @mcp.tool()
+    def propose_change(base_sha:str,files:dict[str,str],message:str)->dict:
+        from .proposals import propose
+        return safe(lambda key:propose(vault,key,base_sha,files,message,uuid.uuid4().hex))
+    @mcp.tool()
+    def execute_use(request_id:str)->dict:
+        """Execute an approved action once, without returning raw credentials."""
+        return safe(vault.execute,request_id)
+    app=mcp.streamable_http_app()
+    async def wrapped(scope,receive,send):
+        if scope["type"]!="http":return await app(scope,receive,send)
+        headers=dict(scope.get("headers",[]))
+        auth=headers.get(b"authorization",b"")
+        if not auth.startswith(b"Bearer ") or len(auth)>256:
+            return await JSONResponse({"error":"unauthorized"},401,headers={"WWW-Authenticate":"Bearer"})(scope,receive,send)
+        try:
+            key=auth[7:].decode("ascii")
+            with vault.tx() as c:vault.session(c,key)
+        except (VaultError,UnicodeError):
+            return await JSONResponse({"error":"unauthorized"},401,headers={"WWW-Authenticate":"Bearer"})(scope,receive,send)
+        marker=credential.set(key)
+        try:return await app(scope,receive,send)
+        finally:credential.reset(marker)
+    return wrapped

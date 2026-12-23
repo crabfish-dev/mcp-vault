@@ -1,0 +1,84 @@
+# Pre-real-credential gate: author review, not an independent audit
+
+## Already tested with synthetic data
+- Private key import is a terminal-only path, separate SQLite AES-GCM key table,
+  denied browser staging route and no secret value in owner overview.
+- Session purpose fixed at creation, legacy/default demo sessions cannot request
+  publication. Publication session is 15 minutes and owns one exact staged grant.
+- Exact owner-reviewed file content, pinned repo, base SHA and unique create-only
+  branch; no write to existing branch. Likely credential patterns rejected but
+  heuristic scanner cannot prove source is free of secrets.
+- Mock token issuance verifies repository list, exact permissions and TTL,
+  fixed API origin, no redirects, best-effort revocation. Durable consume of
+  request and publication job blocks retries. A ref mutation with ambiguous
+  response requires manual reconciliation. PR creation remains optional; PR
+  result may be unconfirmed even when branch was created.
+- Legacy job schema intentionally fails validation; use fresh vault.
+
+## Stop conditions before accepting a real key
+1. Independent reviewer inspects encryption/key storage, local process/file
+   permission assumptions, local owner auth/session revocation, bridge isolation,
+   dependencies/SBOM, request validation, TLS, filesystem symlink/hardlink races
+   and operating-system keychain/secure storage plan. Current master key resides
+   on same host; a malicious same-user process is outside this prototype boundary.
+2. Review all remote MCP/relay endpoints with untrusted inputs, nonce and
+   replay/expiry handling, malformed and oversized payloads, rate limit/DoS,
+   error sanitization and no credential fields in model-visible tools. No
+   independent security test of the OpenAI tunnel is claimed by this package.
+3. Review owner UI exposure; owner bearer is a powerful local capability,
+   not MFA or biometric authentication. No screen recording, shared console,
+   public owner listener, or owner token in environment variables, command
+   arguments, logs, prompts, screenshots. Use OS-separated trusted user/process.
+4. Review GitHub's actual installation token response schema and repo selection
+   under the intended GitHub App. Fail closed if restrictions cannot be confirmed.
+   Confirm no administration/workflows/secrets permissions, no bypass rules,
+   no broadly installed organization app. Protect default branch and require
+   owner review; this connector does not inspect all GitHub branch rules.
+5. Verify no private key, installation token, bearer token or private job
+   contents in logs, relay, database plaintext, crash reports, Git history or
+   package archive; commit only reviewed source. Sensitive metadata remains
+   plaintext in SQLite. Audit HMAC is not external append-only evidence;
+   suffix deletion, snapshot rollback and same-user compromise are not prevented.
+6. Run mock suite; simulate crash before and after actual external side effect,
+   network timeout, lost response, token revocation failure and concurrent
+   requests. Provider mutation must not automatically retry. Verify manual
+   reconciliation can detect an existing branch/PR at exact expected parent.
+7. Only after review, test a **disposable private repo**, not production:
+   initialize default branch with one harmless README via owner GitHub UI
+   (Git Data API cannot create a ref in empty repo); install a separate test
+   GitHub App only for this disposable repo. Use Contents read/write and
+   Pull requests read/write only if needed, Metadata read. Generate short-lived
+   test key in trusted device UI and save privately; import from local terminal.
+   Verify App/installation IDs, selected repository and default branch head
+   independently. Stage one exact nonsecret file under distinct mcp-vault/*
+   branch. Approve once, verify branch head and optional PR from GitHub UI,
+   inspect audit and expiry/revocation. Try replay and disallowed scope; no
+   second write. Remove installation, revoke test signing key/session and delete
+   disposable repo only with owner's permission.
+8. For the actual empty crabfish-dev/mcp-vault repository, owner should first
+   decide whether initial commit is acceptable and manually bootstrap the base
+   branch. Verify the published base SHA and app selection after that; do not
+   reuse the disposable key. No actual account changes or key generation are
+   included here. Treat this as a staged prototype, not ready for production
+   secrets until gate passes.
+
+## Open gaps
+Key rotation, unlock/lock lifecycle and secret zeroization, external audit root,
+host compromise, offline backups and recovery, owner phishing/authentication,
+per-pair quotas and verified cross-network TLS are not solved. A real GitHub
+token response, actual installation revocation, and ChatGPT integration with
+publication permissions have not been tested. Do not claim the synthetic demo
+or the mock suite proves production security.
+
+## v0.5 developer-role additions
+Review path policy and all generated code before turning on automatic role.
+Automatic approval is scoped owner opt-in; max proposal count is a lifetime
+budget (not sliding-window requests/second); denial-of-service protection and
+strong sandboxed code provenance are still open. Owner review displays full
+replacement text, not a computed diff. The owner should inspect against pinned
+base; auto mode deliberately skips this manual step. Verify that policy is
+immutable, exact path allowlist and payload caps hold, secret scanners do not
+create a false sense of security, base changes fail closed, branch names are
+broker-generated and protected branches untouched, no agent can mint sessions,
+and the stop/revoke path works across the actual chosen transport. The
+published artifact is a prototype, not an independent security certification.
