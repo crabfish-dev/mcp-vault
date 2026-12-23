@@ -20,6 +20,13 @@ def main():
     g=subs.add_parser("grant-cloudflare");g.add_argument("sid");g.add_argument("ref");g.add_argument("zone");g.add_argument("--ttl",type=int,default=300);g.add_argument("--max-reads",type=int,default=5)
     meta=subs.add_parser("import-meta");meta.add_argument("ref");meta.add_argument("file")
     mg=subs.add_parser("grant-meta");mg.add_argument("sid");mg.add_argument("ref");mg.add_argument("page");mg.add_argument("--ttl",type=int,default=300);mg.add_argument("--max-reads",type=int,default=5)
+    imp=subs.add_parser("import-meta_campaign");imp.add_argument("ref");imp.add_argument("file")
+    gg=subs.add_parser("grant-meta_campaign");gg.add_argument("sid");gg.add_argument("ref");gg.add_argument("page");gg.add_argument("--ttl",type=int,default=300);gg.add_argument("--max-reads",type=int,default=5)
+    imp=subs.add_parser("import-meta_ads");imp.add_argument("ref");imp.add_argument("file")
+    gg=subs.add_parser("grant-meta_ads");gg.add_argument("sid");gg.add_argument("ref");gg.add_argument("page");gg.add_argument("--ttl",type=int,default=300);gg.add_argument("--max-reads",type=int,default=5)
+    imp=subs.add_parser("import-instagram");imp.add_argument("ref");imp.add_argument("file")
+    gg=subs.add_parser("grant-instagram");gg.add_argument("sid");gg.add_argument("ref");gg.add_argument("page");gg.add_argument("--ttl",type=int,default=300);gg.add_argument("--max-reads",type=int,default=5)
+    rt=subs.add_parser("retire-key");rt.add_argument("provider");rt.add_argument("ref")
     a=p.parse_args()
     try:
         v=Vault(a.directory);o=getpass.getpass("Owner token: ")
@@ -31,6 +38,42 @@ def main():
             print(json.dumps(job["files"],ensure_ascii=True,indent=2))
             if input("Type STAGE only after reviewing every line: ")!="STAGE":return
             v.put_github_job(o,a.ref,job);print("Staged.")
+        elif a.cmd=="import-meta_campaign":
+            from .meta_campaign import import_token
+            import_token(v,o,a.ref,private_read(a.file,4096).decode().strip())
+            print("Encrypted reporting token imported.")
+        elif a.cmd=="grant-meta_campaign":
+            from .meta_campaign import grant
+            print("Standing read-only role for resource",a.page,"until",a.ttl,"seconds, maximum",a.max_reads,"reads")
+            if input("Type GRANT READ to enable: ")!="GRANT READ":return
+            grant(v,o,a.sid,a.ref,a.page,a.ttl,a.max_reads)
+            print("Read-only role enabled.")
+        elif a.cmd=="import-meta_ads":
+            from .meta_ads import import_token
+            import_token(v,o,a.ref,private_read(a.file,4096).decode().strip())
+            print("Encrypted reporting token imported.")
+        elif a.cmd=="grant-meta_ads":
+            from .meta_ads import grant
+            print("Standing read-only role for resource",a.page,"until",a.ttl,"seconds, maximum",a.max_reads,"reads")
+            if input("Type GRANT READ to enable: ")!="GRANT READ":return
+            grant(v,o,a.sid,a.ref,a.page,a.ttl,a.max_reads)
+            print("Read-only role enabled.")
+        elif a.cmd=="import-instagram":
+            from .instagram import import_token
+            import_token(v,o,a.ref,private_read(a.file,4096).decode().strip())
+            print("Encrypted reporting token imported.")
+        elif a.cmd=="grant-instagram":
+            from .instagram import grant
+            print("Standing read-only role for resource",a.page,"until",a.ttl,"seconds, maximum",a.max_reads,"reads")
+            if input("Type GRANT READ to enable: ")!="GRANT READ":return
+            grant(v,o,a.sid,a.ref,a.page,a.ttl,a.max_reads)
+            print("Read-only role enabled.")
+        elif a.cmd=="retire-key":
+            from .lifecycle import retire
+            print("Retire exact local provider reference",a.provider,a.ref)
+            if input("Type RETIRE to remove local key and stop associated roles: ")!="RETIRE":return
+            retire(v,o,a.provider,a.ref)
+            print("Retired locally. Separately revoke provider credential.")
         elif a.cmd=="import-meta":
             from .meta import import_token
             import_token(v,o,a.ref,private_read(a.file,4096).decode().strip())

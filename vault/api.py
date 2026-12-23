@@ -14,6 +14,7 @@ class Session(Strict): agent:str; context:str; ttl:int=3600
 class Scope(Strict): session_id:str; ref:str; operation:str
 class Decision(Strict): approve:bool
 class Proposal(Strict): base_sha:str; files:dict[str,str]; message:str; request_id:str
+class Draft(Strict): account_id:str;objective:str;budget_minor:int;currency:str
 class MetaRead(Strict): page:str; request_id:str
 class CloudflareRead(Strict): zone:str; request_id:str
 class Action(Strict): ref:str; operation:str; request_id:str
@@ -66,6 +67,34 @@ def create_app(vault):
     def content(rid:str,authorization:str=Header("")):
         from .proposals import owner_content
         return owner_content(vault,bear(authorization),rid)
+    @app.post("/agent/meta_campaign/draft")
+    def campaign_draft(body:Draft,authorization:str=Header("")):
+        from .campaign_draft import draft
+        return draft(vault,bear(authorization),body.account_id,body.objective,body.budget_minor,body.currency)
+    @app.post("/agent/meta_campaign/summary")
+    def meta_campaign_summary(body:MetaRead,authorization:str=Header("")):
+        from .meta_campaign import read
+        return read(vault,bear(authorization),body.page,body.request_id)
+    @app.post("/owner/sessions/{sid}/revoke-meta_campaign")
+    def revoke_meta_campaign(sid:str,authorization:str=Header("")):
+        from .meta_campaign import revoke
+        revoke(vault,bear(authorization),sid);return {"status":"revoked"}
+    @app.post("/agent/meta_ads/summary")
+    def meta_ads_summary(body:MetaRead,authorization:str=Header("")):
+        from .meta_ads import read
+        return read(vault,bear(authorization),body.page,body.request_id)
+    @app.post("/owner/sessions/{sid}/revoke-meta_ads")
+    def revoke_meta_ads(sid:str,authorization:str=Header("")):
+        from .meta_ads import revoke
+        revoke(vault,bear(authorization),sid);return {"status":"revoked"}
+    @app.post("/agent/instagram/summary")
+    def instagram_summary(body:MetaRead,authorization:str=Header("")):
+        from .instagram import read
+        return read(vault,bear(authorization),body.page,body.request_id)
+    @app.post("/owner/sessions/{sid}/revoke-instagram")
+    def revoke_instagram(sid:str,authorization:str=Header("")):
+        from .instagram import revoke
+        revoke(vault,bear(authorization),sid);return {"status":"revoked"}
     @app.post("/agent/meta/page")
     def meta_page(body:MetaRead,authorization:str=Header("")):
         from .meta import read

@@ -29,6 +29,7 @@ def import_token(v,owner,ref,token):
     nonce=os.urandom(12)
     with v.tx() as c:
         v.owner(c,owner)
+        if c.execute("select 1 from retired_key where provider='meta' and ref=?",(ref,)).fetchone():raise VaultError("retired_reference",409)
         if c.execute("select 1 from meta_key where ref=?",(ref,)).fetchone():raise VaultError("reference_exists",409)
         c.execute("insert into meta_key values(?,?,?)",(ref,nonce,AESGCM(v.key).encrypt(nonce,token.encode(),("meta-token-v1:"+ref).encode())))
         v.audit(c,"owner","meta_token_imported",detail=ref)

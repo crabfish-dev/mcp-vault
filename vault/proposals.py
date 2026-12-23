@@ -41,6 +41,7 @@ def propose(v,credential,base_sha,files,message,request_id):
         row=c.execute("select * from developer_policy where sid=?",(s["id"],)).fetchone()
         if not row or not v.purpose_allows(c,s["id"],"github.publish"):raise VaultError("policy_denied",403)
         p=json.loads(row["policy"])
+        if not c.execute("select 1 from github_key where ref=?",(p["key_ref"],)).fetchone():raise VaultError("key_missing",403)
         if base_sha!=p["base_sha"] or not set(files)<=set(p["paths"]):raise VaultError("policy_denied",403)
         if row["used"]>=p["max_changes"]:raise VaultError("quota_exhausted",403)
         if c.execute("select 1 from request where id=?",(rid,)).fetchone():raise VaultError("duplicate",409)

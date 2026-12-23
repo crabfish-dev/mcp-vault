@@ -11,6 +11,14 @@ class Client:
     def request(self,ref,operation="demo.verify",request_id=None):
         r=self.http.post("/agent/requests",json={"ref":ref,"operation":operation,"request_id":request_id or uuid.uuid4().hex})
         return self.result(r)
+    def draft_campaign(self,account_id,objective,budget_minor,currency):
+        return self.result(self.http.post("/agent/meta_campaign/draft",json={"account_id":account_id,"objective":objective,"budget_minor":budget_minor,"currency":currency}))
+    def meta_campaign_summary(self,resource_id,request_id=None):
+        return self.result(self.http.post("/agent/meta_campaign/summary",json={"page":resource_id,"request_id":request_id or uuid.uuid4().hex}))
+    def meta_ads_summary(self,resource_id,request_id=None):
+        return self.result(self.http.post("/agent/meta_ads/summary",json={"page":resource_id,"request_id":request_id or uuid.uuid4().hex}))
+    def instagram_summary(self,resource_id,request_id=None):
+        return self.result(self.http.post("/agent/instagram/summary",json={"page":resource_id,"request_id":request_id or uuid.uuid4().hex}))
     def meta_page(self,page,request_id=None):
         return self.result(self.http.post("/agent/meta/page",json={"page":page,"request_id":request_id or uuid.uuid4().hex}))
     def cloudflare_zone(self,zone,request_id=None):

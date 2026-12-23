@@ -1,4 +1,4 @@
-# MCP Vault · 0.7.0
+# MCP Vault · 0.8.0
 
 An experimental, local-first credential **use** broker, not a password manager.
 A model sees opaque references and authorized results, not the stored plaintext.
@@ -514,3 +514,114 @@ Official documentation:
 Run `python -m unittest discover -s tests -v` (33 synthetic tests). Retains
 the v0.6 demo and includes actual Streamable HTTP MCP session crossing all
 three scoped roles and a separate real HTTP loopback relay receipt test.
+
+## v0.8: Meta account and campaign reports, Instagram aggregate, local ad plan
+
+New read-only tools use separate encrypted references and role budgets:
+- meta_ads_summary(resource_id): one exact numeric ad account ID; GET
+  /v25.0/act_{id}/insights, account level, last_7d, one aggregate row.
+- meta_campaign_summary(resource_id): owner-approved exact "account:campaign"
+  pair; GET /v25.0/{campaign}/insights, campaign level, last_7d, response must
+  match both IDs. Reject incomplete/paginated multiple rows rather than
+  presenting partial totals. Returns spend as validated decimal text (no
+  floating point rounding), currency as uppercase 3-character provider code,
+  impressions and clicks as bounded integers; no account or campaign name,
+  audience, ads creative, customer data, URL or raw errors.
+- instagram_summary(resource_id): one owned Instagram professional account
+  numeric ID; Graph Facebook Login path /v25.0/{id}?fields=id,followers_count.
+  This is not the Instagram Login API flow. Return only numeric count and ID.
+  Actual account/access requirements must be verified in the disposable test.
+- draft_meta_campaign(account_id,objective,budget_minor,currency): local-only
+  durable plan under an active account reporting role and its budget. Returns
+  planned_status PAUSED, creation_allowed false, provider_mutation false.
+  Valid objective enum, positive bounded proposed daily budget, syntactically
+  valid currency code. **No Meta campaign was created, paused or funded.**
+  Currency and billing are still unverified; owner reviews next-check list.
+  No API token with advertising write rights is requested or needed.
+
+For Ads reports obtain a narrowly authorized read token with ads_read for
+the exact account only; do not request ads_management. Instagram professional
+account via Facebook Login requires appropriate account linkage, app permission
+and Page access under Meta's approved use case (verify instagram_basic and
+other actual prerequisites at enrollment). Scope verification and token OAuth
+are not implemented; do not use a broad business token. As always import
+privately into separate provider references:
+
+```sh
+mcp-vault-admin import-meta_ads ads /private/token
+mcp-vault-admin grant-meta_ads SESSION_ID ads AD_ACCOUNT_ID
+mcp-vault-admin import-meta_campaign campaign /private/campaign-token
+mcp-vault-admin grant-meta_campaign SESSION_ID campaign AD_ACCOUNT_ID:CAMPAIGN_ID
+mcp-vault-admin import-instagram ig /private/ig-token
+mcp-vault-admin grant-instagram SESSION_ID ig IG_BUSINESS_ID
+```
+
+All three grant commands require GRANT READ and share 300-second default
+lifetime/5 attempts, max 900s/20, parent session expiry also enforced.
+The Ads draft is local, not a provider mutation; it consumes the Ads role
+budget. No native Instagram login, general Business Suite automation,
+publishing, scheduling, creative upload, ad-set creation, ad budget change,
+messaging or activation exists. Future bounded features should be separately
+scoped: read-only performance reports first, then owner-reviewed content/
+creative drafts, exact account/ad-set/budget/currency verification and paused
+provider creation only with explicit authorization, then distinct activation/
+schedule permission, hard spend caps and revocation. No generic Graph proxy.
+
+Official reference:
+https://developers.facebook.com/docs/graph-api/reference/adaccount/insights/
+https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group/insights/v17.0/
+https://developers.facebook.com/docs/graph-api/reference/shadow-ig-user/
+https://developers.facebook.com/docs/marketing-api/insights/
+Graph v25 is pinned; verify the exact endpoint/schema with test assets and
+approved scopes before live use. Tests use synthetic only.
+
+### Credential retirement and replacement
+Owner private terminal only:
+`mcp-vault-admin retire-key PROVIDER REF`, type RETIRE. Provider names github,
+cloudflare, meta, meta_ads, meta_campaign, instagram. Deletes only that local
+encrypted provider key row, retires the reference permanently, stops linked
+roles and blocks pending grants. For GitHub signing references, both developer
+policies and pre-staged jobs are invalidated. This does NOT securely erase
+database pages, backups or revoke a provider token/key remotely, nor undo calls
+already claimed. Revoke in the actual provider UI separately. To replace:
+import a fresh provider token under a new reference, create a new authorized
+session and grant anew. No automatic credential refresh or permission reuse.
+
+### Private always-online host template (not deployed or container-tested)
+Dockerfile builds non-root UID 10001, private state directory, dropped Linux
+capabilities, readonly app filesystem in compose.private.yaml. It binds owner
+listener only to host loopback; no public ports, secrets or external resources
+configured. Linux host-network template only. Do not run on an untrusted host.
+Build with `docker compose -f compose.private.yaml build`. Initialize privately
+using `docker compose -f compose.private.yaml run --rm vault --directory /state init`;
+then `docker compose -f compose.private.yaml up -d`. Check volume UID/permissions
+and local listener before using. Owner token displayed only at private init.
+For always-online work separately configure trusted paired device worker on
+that host against the same vault state; keep owner UI behind private authenticated
+VPN/HTTPS or local terminal. Relay is opaque, not executor. No Docker runtime
+available in source environment, no image built and no deployment verified.
+Owner token unlock/MFA, encryption key separation, network exposure and
+backup/security review remain required before real use.
+
+### Disposable live onboarding gates
+1. Independent review of source, permissions, transport, logging and key storage.
+2. GitHub: create disposable private repo with initialized README, separate
+   app installed only there, exact contents/PR permissions, private key local,
+   immutable base SHA and low-budget developer role. Confirm branch/PR and
+   provider-side token revocation via UI. Never test on user's actual repository
+   without separate scope confirmation.
+3. Cloudflare: dedicated disposable/test zone, Zone Read only and short expiry;
+   compare status with dashboard, revoke and verify no further reads.
+4. Meta: dedicated test assets and test app, Page read only, Ads account read
+   only, Instagram professional account read only; no real spend. Compare last
+   7-day aggregate to Ads Manager date/timezone, validate account/campaign/
+   currency and empty-data semantics. Revoke at provider and broker.
+5. Always-online private host: owner-authorized host, TLS/VPN and separate
+   user; test synthetic workflow from actual MCP client then disconnect user
+   device, verify host executor location and bounded receipt. No live credentials
+   until gates pass. No third-party setup performed by this source release.
+
+Run `python -m unittest discover -s tests -v`: 36 tests in this source run,
+including account/campaign aggregate, malformed/redirect/paged responses,
+Instagram output sanitization, retire/replace isolation, local draft with
+zero network calls, and prior actual MCP/relay tests.

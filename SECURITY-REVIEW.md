@@ -105,3 +105,16 @@ lost reply reconciliation and no blind retries of side effects. Independently
 inspect actual mobile owner UI, HTTPS access, OS service account/key storage
 and always-online host deployment before relying on them. These are open
 security gates, not an independent audit.
+
+## v0.8 review additions
+Verify owner retirement atomically invalidates the exact provider-ref grants,
+tombstone cannot be reused and replacement needs fresh authorization. Actual
+SQLite physical erasure and upstream token revocation are not guaranteed;
+review backups and same-user/host compromise. Verify ad account/campaign ID,
+single aggregate and precise currency/date range against provider dashboard;
+no report value is an authorization to spend. Validate Instagram app/asset
+authorization independently. Local draft plan is not a real paused campaign.
+Do not add provider mutations without exact budget/currency/asset authorization,
+approval/verification/stop and uncertain-write handling. Container template
+must be built and reviewed with private networking and secrets-handling tests;
+no independent audit or live deployment was performed.

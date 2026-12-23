@@ -40,6 +40,17 @@ class Vault:
             c.executescript("""
             create table if not exists meta(name text primary key, value text not null);
             create table if not exists secret(ref text primary key, nonce blob, ciphertext blob);
+            create table if not exists campaign_draft(id text primary key,sid text,body text);
+            create table if not exists retired_key(provider text,ref text,retired integer, primary key(provider,ref));
+            create table if not exists meta_campaign_key(ref text primary key, nonce blob, ciphertext blob);
+            create table if not exists meta_campaign_role(sid text primary key,ref text,page text,expires integer,max_reads integer,used integer,revoked integer);
+            create table if not exists meta_campaign_read(id text primary key,sid text,page text,status text);
+            create table if not exists meta_ads_key(ref text primary key, nonce blob, ciphertext blob);
+            create table if not exists meta_ads_role(sid text primary key,ref text,page text,expires integer,max_reads integer,used integer,revoked integer);
+            create table if not exists meta_ads_read(id text primary key,sid text,page text,status text);
+            create table if not exists instagram_key(ref text primary key, nonce blob, ciphertext blob);
+            create table if not exists instagram_role(sid text primary key,ref text,page text,expires integer,max_reads integer,used integer,revoked integer);
+            create table if not exists instagram_read(id text primary key,sid text,page text,status text);
             create table if not exists meta_key(ref text primary key, nonce blob, ciphertext blob);
             create table if not exists meta_role(sid text primary key,ref text,page text,expires integer,max_reads integer,used integer,revoked integer);
             create table if not exists meta_read(id text primary key,sid text,page text,status text);
@@ -117,6 +128,7 @@ class Vault:
         nonce=os.urandom(12)
         with self.tx() as c:
             self.owner(c,owner)
+            if c.execute("select 1 from retired_key where provider='github' and ref=?",(ref,)).fetchone():raise VaultError("retired_reference",409)
             if c.execute("select 1 from github_key where ref=?",(ref,)).fetchone():raise VaultError("reference_exists",409)
             c.execute("insert into github_key values(?,?,?)",(ref,nonce,AESGCM(self.key).encrypt(nonce,pem,("github-key-v1:"+ref).encode())))
             self.audit(c,"owner","github_key_imported",detail=ref)
@@ -166,7 +178,9 @@ class Vault:
             if not s or not c.execute("select 1 from secret where ref=?",(ref,)).fetchone(): raise VaultError("scope_missing",404)
             if c.execute("select 1 from developer_policy where sid=?",(sid,)).fetchone():raise VaultError("immutable_policy",403)
             if not self.purpose_allows(c,sid,operation):raise VaultError("purpose_denied",403)
-            if operation=="github.publish" and not c.execute("select 1 from github_job where ref=?",(ref,)).fetchone():raise VaultError("scope_missing",404)
+            if operation=="github.publish":
+                jobrow=c.execute("select description from github_job where ref=?",(ref,)).fetchone()
+                if not jobrow or not c.execute("select 1 from github_key where ref=?",(json.loads(jobrow[0]).get("key_ref"),)).fetchone():raise VaultError("scope_missing",404)
             if operation=="demo.verify" and c.execute("select 1 from github_job where ref=?",(ref,)).fetchone():raise VaultError("scope_missing",404)
             c.execute("insert or ignore into grant_rule values(?,?,?,?)",(s["agent"],sid,ref,operation))
             self.audit(c,"owner","scope_granted",detail=f"{sid}:{ref}:{operation}")
@@ -260,4 +274,4 @@ class Vault:
         with self.tx() as c:
             self.owner(c,owner)
             def rows(q): return [dict(r) for r in c.execute(q)]
-            return {"refs":[r["ref"] for r in rows("select ref from secret")],"agents":rows("select id,revoked from agent"),"sessions":rows("select id,agent,context,expires,revoked from session"),"requests":rows("select request.*,session.context from request join session on request.session=session.id order by created desc"),"github_jobs":[{"ref":r["ref"],"description":json.loads(r["description"])} for r in rows("select * from github_job")],"meta_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_role"),"cloudflare_roles":rows("select sid,zone,expires,max_reads,used,revoked from cloudflare_role"),"github_roles":rows("select s.id as sid,e.expires,p.used,json_extract(p.policy,'$.max_changes') as max_changes,json_extract(p.policy,'$.auto') as auto from session s join developer_policy p on s.id=p.sid left join github_role_expiry e on e.sid=s.id"),"github_role_revoked":rows("select sid from github_role_revoked"),"audit":rows("select seq,timestamp,actor,event,request_id,detail from audit order by seq desc limit 100")}
+            return {"refs":[r["ref"] for r in rows("select ref from secret")],"agents":rows("select id,revoked from agent"),"sessions":rows("select id,agent,context,expires,revoked from session"),"requests":rows("select request.*,session.context from request join session on request.session=session.id order by created desc"),"github_jobs":[{"ref":r["ref"],"description":json.loads(r["description"])} for r in rows("select * from github_job")],"meta_campaign_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_campaign_role"),"meta_ads_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_ads_role"),"instagram_roles":rows("select sid,page,expires,max_reads,used,revoked from instagram_role"),"meta_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_role"),"cloudflare_roles":rows("select sid,zone,expires,max_reads,used,revoked from cloudflare_role"),"github_roles":rows("select s.id as sid,e.expires,p.used,json_extract(p.policy,'$.max_changes') as max_changes,json_extract(p.policy,'$.auto') as auto from session s join developer_policy p on s.id=p.sid left join github_role_expiry e on e.sid=s.id"),"github_role_revoked":rows("select sid from github_role_revoked"),"audit":rows("select seq,timestamp,actor,event,request_id,detail from audit order by seq desc limit 100")}

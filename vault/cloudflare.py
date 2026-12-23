@@ -33,6 +33,7 @@ def import_token(v,owner,ref,token):
     nonce=os.urandom(12)
     with v.tx() as c:
         v.owner(c,owner)
+        if c.execute("select 1 from retired_key where provider='cloudflare' and ref=?",(ref,)).fetchone():raise VaultError("retired_reference",409)
         if c.execute("select 1 from cloudflare_key where ref=?",(ref,)).fetchone():raise VaultError("reference_exists",409)
         c.execute("insert into cloudflare_key values(?,?,?)",(ref,nonce,AESGCM(v.key).encrypt(nonce,token.encode(),("cloudflare-token-v1:"+ref).encode())))
         v.audit(c,"owner","cloudflare_token_imported",detail=ref)

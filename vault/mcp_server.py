@@ -10,6 +10,19 @@ def main():
         """Request one approved use of a known secret reference; returns request ID, not secret."""
         return client.request(secret_ref,operation)
     @mcp.tool()
+    def draft_meta_campaign(account_id:str,objective:str,budget_minor:int,currency:str)->dict:
+        """Local plan only; no Meta creation or spend."""
+        return client.draft_campaign(account_id,objective,budget_minor,currency)
+    @mcp.tool()
+    def meta_campaign_summary(resource_id:str)->dict:
+        return client.meta_campaign_summary(resource_id)
+    @mcp.tool()
+    def meta_ads_summary(resource_id:str)->dict:
+        return client.meta_ads_summary(resource_id)
+    @mcp.tool()
+    def instagram_summary(resource_id:str)->dict:
+        return client.instagram_summary(resource_id)
+    @mcp.tool()
     def meta_page_summary(page_id:str)->dict:
         """Read the follower count of one owner-approved Facebook Page."""
         return client.meta_page(page_id)

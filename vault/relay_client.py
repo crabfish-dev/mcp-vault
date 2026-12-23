@@ -60,6 +60,18 @@ class Device:
         if set(payload)!={"operation","args"} or not isinstance(payload["args"],dict):raise ValueError()
         op,a=payload["operation"],payload["args"]
         if op=="request" and set(a)=={"ref","operation"}:return self.v.request(self.session,a["ref"],a["operation"],rid)
+        if op=="draft_campaign" and set(a)=={"account_id","objective","budget_minor","currency"}:
+            from .campaign_draft import draft
+            return draft(self.v,self.session,**a)
+        if op=="meta_campaign" and set(a)=={"resource_id"}:
+            from .meta_campaign import read
+            return read(self.v,self.session,a["resource_id"],rid)
+        if op=="meta_ads" and set(a)=={"resource_id"}:
+            from .meta_ads import read
+            return read(self.v,self.session,a["resource_id"],rid)
+        if op=="instagram" and set(a)=={"resource_id"}:
+            from .instagram import read
+            return read(self.v,self.session,a["resource_id"],rid)
         if op=="meta_page" and set(a)=={"page_id"}:
             from .meta import read
             return read(self.v,self.session,a["page_id"],rid)

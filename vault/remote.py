@@ -18,6 +18,23 @@ def create_remote(vault,allowed_hosts=None,allowed_origins=None):
         """Request a single use of an owner-staged credential or publication job."""
         return safe(vault.request,secret_ref,operation,uuid.uuid4().hex)
     @mcp.tool()
+    def draft_meta_campaign(account_id:str,objective:str,budget_minor:int,currency:str)->dict:
+        """Build a local, non-executable campaign plan. Never creates or spends in Meta."""
+        from .campaign_draft import draft
+        return safe(lambda key:draft(vault,key,account_id,objective,budget_minor,currency))
+    @mcp.tool()
+    def meta_campaign_summary(resource_id:str)->dict:
+        from .meta_campaign import read
+        return safe(lambda key:read(vault,key,resource_id))
+    @mcp.tool()
+    def meta_ads_summary(resource_id:str)->dict:
+        from .meta_ads import read
+        return safe(lambda key:read(vault,key,resource_id))
+    @mcp.tool()
+    def instagram_summary(resource_id:str)->dict:
+        from .instagram import read
+        return safe(lambda key:read(vault,key,resource_id))
+    @mcp.tool()
     def meta_page_summary(page_id:str)->dict:
         from .meta import read
         return safe(lambda key:read(vault,key,page_id))

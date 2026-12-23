@@ -1,0 +1,17 @@
+# Private host template. No published ports or credentials embedded.
+services:
+  vault:
+    build: .
+    network_mode: host
+    command: ["--directory","/state","serve","--host","127.0.0.1","--port","8765"]
+    volumes:
+      - vault_state:/state
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+volumes:
+  vault_state: {}
