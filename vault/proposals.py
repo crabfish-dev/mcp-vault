@@ -19,7 +19,8 @@ def policy_validate(p):
 def job_for(p,branch,files,message):
     return {**{k:p[k] for k in ("app_id","installation_id","key_ref","owner","repo","base_branch","base_sha","create_pr")},"branch":branch,"files":files,"message":message}
 
-def configure(v,owner,sid,policy):
+def configure(v,owner,sid,policy,ttl=900):
+    if type(ttl) is not int or not 1<=ttl<=900:raise VaultError("invalid_role_ttl")
     try:policy_validate(policy)
     except Exception:raise VaultError("invalid_policy") from None
     with v.tx() as c:
@@ -29,6 +30,7 @@ def configure(v,owner,sid,policy):
         if not c.execute("select 1 from github_key where ref=?",(policy["key_ref"],)).fetchone():raise VaultError("key_missing")
         if c.execute("select 1 from developer_policy where sid=?",(sid,)).fetchone():raise VaultError("immutable_policy",409)
         c.execute("insert into developer_policy values(?,?,0)",(sid,json.dumps(policy,sort_keys=True)))
+        c.execute("insert into github_role_expiry values(?,?)",(sid,min(now()+ttl,s["expires"])))
         v.audit(c,"owner","developer_policy_auto" if policy["auto"] else "developer_policy_manual",detail=sid)
 
 def propose(v,credential,base_sha,files,message,request_id):

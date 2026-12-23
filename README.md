@@ -1,13 +1,13 @@
-# MCP Vault · 0.1.0
+# MCP Vault · 0.6.0
 
 An experimental, local-first credential **use** broker, not a password manager.
 A model sees opaque references and authorized results, not the stored plaintext.
-The first connector is deliberately a synthetic local service. **No production credentials.**
+The synthetic demo remains available; GitHub and Cloudflare integrations are mock-tested prototypes. **No production credentials until reviewed.**
 Desktop and phone browsers share a responsive owner approval interface.
 
 ## Run
 
-Python 3.11+; from this checkout:
+Python 3.11+; install from the local source checkout, not an assumed published PyPI package:
 
 ```sh
 python -m venv .venv
@@ -350,3 +350,66 @@ with a private test app, not important repositories or production credentials.
 24 synthetic tests cover manual/auto proposals, real MCP tool invocation to
 mock GitHub API, scope, immutable role, expiry/revocation, replay and previous
 connector/relay cases. No actual account or GitHub write tested.
+
+## v0.6: two independently scoped service roles, one MCP connection
+
+GitHub development and Cloudflare zone status can share one session token,
+without sharing the downstream credentials. The model sees one MCP server
+with discoverable tools; authorization is checked per operation, not implied
+by tool discovery. The general session must remain active, but each role may
+expire or be stopped independently.
+
+Cloudflare is read-only, fixed to one owner-selected 32-character zone ID.
+The only network operation is GET https://api.cloudflare.com/client/v4/zones/{zone_id},
+no caller-defined URL, method or request body. Responses expose only the pinned
+zone ID, enumerated lifecycle status and paused boolean, not account details,
+DNS records, nameservers, raw provider messages or API tokens. Provider
+redirects or malformed responses fail closed. Network failures report offline;
+each attempted read consumes budget, no blind retry. Token scope is not
+verified independently by this prototype: owner must create **Zone Read,
+specific zone only**, with short provider-side expiration and no write rights.
+Mock tests use no provider account or actual token.
+
+In the same local source checkout / private vault, owner creates a developer
+session as in v0.5 and may use --github-ttl to limit the GitHub role independently
+(up to the session expiration). Then use terminal-only token import from a
+private 0600 file and explicit standing grant:
+
+```sh
+mcp-vault-admin import-cloudflare cf-read /private/path/token
+mcp-vault-admin grant-cloudflare SESSION_ID cf-read ZONE_ID --ttl 300 --max-reads 5
+```
+
+Type GRANT READ after verifying exact scope. This grants the specific read
+only; no per-read prompt inside the broker until 300 seconds or 5 reads.
+The same session can call propose_change/execute_use under its separately
+configured GitHub policy and cloudflare_zone_summary(zone_id) over stdio,
+direct MCP Streamable HTTP, or paired relay. Cloudflare grants are immutable
+and limited to 900 seconds/20 reads and session expiration. A demo-only
+session can receive a separately granted Cloudflare read role, but cannot
+gain GitHub publishing. Stop Cloudflare or Stop GitHub independently on the
+owner UI; revoke session stops both. Revocation is not retroactive for
+already claimed provider calls. Existing v0.5 roles without independent
+GitHub expiration retain the original session lifetime (up to 15 minutes).
+
+Live GitHub disposable-repository test prerequisites remain: independent
+review in SECURITY-REVIEW.md, separate narrowly installed test GitHub App,
+local-only key import, manually initialized test repo, independently verified
+App/installation IDs, selected repo and pinned base SHA; limited code proposal
+and verified feature branch/PR in provider UI. Do not claim the user's actual
+MCP connector has been upgraded or that live publication works without this
+test. No deployment or account mutation is part of v0.6 source testing.
+
+Source provenance: v0.6 developed from local source commit 8510e02 (v0.5).
+The user-reported GitHub publication of v0.5 had remote commit
+528e063057bfe81bb160cb2489b4a64293b5218f; source and remote commit IDs need
+not be identical. No remote Git push was performed by the source author.
+
+Run `python -m unittest discover -s tests -v`: 28 tests including a genuine
+Streamable HTTP MCP session carrying both service roles, mock Cloudflare
+response/error/redirect, independent expiry/revocation and quota. Prior
+GitHub, replay, relay and synthetic demo tests remain. No live services.
+
+Cloudflare API references:
+https://developers.cloudflare.com/api/zones/methods/get/
+https://developers.cloudflare.com/fundamentals/api/reference/permissions/

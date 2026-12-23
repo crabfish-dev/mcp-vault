@@ -49,6 +49,9 @@ class Device:
         if set(payload)!={"operation","args"} or not isinstance(payload["args"],dict):raise ValueError()
         op,a=payload["operation"],payload["args"]
         if op=="request" and set(a)=={"ref","operation"}:return self.v.request(self.session,a["ref"],a["operation"],rid)
+        if op=="cloudflare_zone" and set(a)=={"zone_id"}:
+            from .cloudflare import read
+            return read(self.v,self.session,a["zone_id"],rid)
         if op=="propose" and set(a)=={"base_sha","files","message"}:
             from .proposals import propose
             return propose(self.v,self.session,a["base_sha"],a["files"],a["message"],rid)

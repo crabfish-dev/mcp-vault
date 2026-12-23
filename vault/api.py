@@ -14,6 +14,7 @@ class Session(Strict): agent:str; context:str; ttl:int=3600
 class Scope(Strict): session_id:str; ref:str; operation:str
 class Decision(Strict): approve:bool
 class Proposal(Strict): base_sha:str; files:dict[str,str]; message:str; request_id:str
+class CloudflareRead(Strict): zone:str; request_id:str
 class Action(Strict): ref:str; operation:str; request_id:str
 
 def create_app(vault):
@@ -64,6 +65,17 @@ def create_app(vault):
     def content(rid:str,authorization:str=Header("")):
         from .proposals import owner_content
         return owner_content(vault,bear(authorization),rid)
+    @app.post("/agent/cloudflare/zone")
+    def cloudflare_zone(body:CloudflareRead,authorization:str=Header("")):
+        from .cloudflare import read
+        return read(vault,bear(authorization),body.zone,body.request_id)
+    @app.post("/owner/sessions/{sid}/revoke-github")
+    def revoke_github(sid:str,authorization:str=Header("")):
+        vault.revoke_github_role(bear(authorization),sid);return {"status":"revoked"}
+    @app.post("/owner/sessions/{sid}/revoke-cloudflare")
+    def revoke_cloudflare(sid:str,authorization:str=Header("")):
+        from .cloudflare import revoke
+        revoke(vault,bear(authorization),sid);return {"status":"revoked"}
     @app.post("/agent/proposals")
     def proposal(body:Proposal,authorization:str=Header("")):
         from .proposals import propose

@@ -40,6 +40,11 @@ class Vault:
             c.executescript("""
             create table if not exists meta(name text primary key, value text not null);
             create table if not exists secret(ref text primary key, nonce blob, ciphertext blob);
+            create table if not exists cloudflare_key(ref text primary key, nonce blob, ciphertext blob);
+            create table if not exists cloudflare_role(sid text primary key,ref text,zone text,expires integer,max_reads integer,used integer,revoked integer);
+            create table if not exists cloudflare_read(id text primary key,sid text,zone text,status text);
+            create table if not exists github_role_expiry(sid text primary key,expires integer);
+            create table if not exists github_role_revoked(sid text primary key);
             create table if not exists developer_policy(sid text primary key,policy text not null,used integer not null);
             create table if not exists github_consumed(ref text primary key, request_id text not null);
             create table if not exists github_key(ref text primary key, nonce blob, ciphertext blob);
@@ -168,9 +173,15 @@ class Vault:
             self.owner(c,owner); c.execute("update session set revoked=1 where id=?",(sid,))
             c.execute("update request set status='revoked' where session=? and status in ('pending','approved')",(sid,))
             self.audit(c,"owner","session_revoked",detail=sid)
+    def revoke_github_role(self,owner,sid):
+        sid=identifier(sid)
+        with self.tx() as c:
+            self.owner(c,owner);c.execute("insert or ignore into github_role_revoked values(?)",(sid,))
+            c.execute("update request set status='revoked' where session=? and operation='github.publish' and status in ('pending','approved')",(sid,))
+            self.audit(c,"owner","github_role_revoked",detail=sid)
     def purpose_allows(self,c,sid,operation):
         row=c.execute("select purpose from session_purpose where id=?",(sid,)).fetchone()
-        return operation==(row[0] if row else "demo.verify")
+        return operation==(row[0] if row else "demo.verify") and not (operation=="github.publish" and (c.execute("select 1 from github_role_revoked where sid=?",(sid,)).fetchone() or c.execute("select 1 from github_role_expiry where sid=? and expires<=?",(sid,now())).fetchone()))
     def permitted(self,c,s,ref,operation):
         return operation in OPERATIONS and self.purpose_allows(c,s["id"],operation) and not (operation=="github.publish" and c.execute("select 1 from github_consumed where ref=?",(ref,)).fetchone()) and c.execute("select 1 from grant_rule where agent=? and session=? and ref=? and operation=?",(s["agent"],s["id"],ref,operation)).fetchone()
     def request(self,credential,ref,operation,request_id):
@@ -246,4 +257,4 @@ class Vault:
         with self.tx() as c:
             self.owner(c,owner)
             def rows(q): return [dict(r) for r in c.execute(q)]
-            return {"refs":[r["ref"] for r in rows("select ref from secret")],"agents":rows("select id,revoked from agent"),"sessions":rows("select id,agent,context,expires,revoked from session"),"requests":rows("select request.*,session.context from request join session on request.session=session.id order by created desc"),"github_jobs":[{"ref":r["ref"],"description":json.loads(r["description"])} for r in rows("select * from github_job")],"audit":rows("select seq,timestamp,actor,event,request_id,detail from audit order by seq desc limit 100")}
+            return {"refs":[r["ref"] for r in rows("select ref from secret")],"agents":rows("select id,revoked from agent"),"sessions":rows("select id,agent,context,expires,revoked from session"),"requests":rows("select request.*,session.context from request join session on request.session=session.id order by created desc"),"github_jobs":[{"ref":r["ref"],"description":json.loads(r["description"])} for r in rows("select * from github_job")],"cloudflare_roles":rows("select sid,zone,expires,max_reads,used,revoked from cloudflare_role"),"github_role_revoked":rows("select sid from github_role_revoked"),"audit":rows("select seq,timestamp,actor,event,request_id,detail from audit order by seq desc limit 100")}

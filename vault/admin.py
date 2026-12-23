@@ -15,7 +15,9 @@ def main():
     k=subs.add_parser("import-key");k.add_argument("ref");k.add_argument("file")
     j=subs.add_parser("stage-job");j.add_argument("ref");j.add_argument("file")
     s=subs.add_parser("publication-session");s.add_argument("agent");s.add_argument("context");s.add_argument("ref");s.add_argument("output")
-    d=subs.add_parser("developer-session");d.add_argument("agent");d.add_argument("context");d.add_argument("policy");d.add_argument("output")
+    d=subs.add_parser("developer-session");d.add_argument("agent");d.add_argument("context");d.add_argument("policy");d.add_argument("output");d.add_argument("--github-ttl",type=int,default=900)
+    cf=subs.add_parser("import-cloudflare");cf.add_argument("ref");cf.add_argument("file")
+    g=subs.add_parser("grant-cloudflare");g.add_argument("sid");g.add_argument("ref");g.add_argument("zone");g.add_argument("--ttl",type=int,default=300);g.add_argument("--max-reads",type=int,default=5)
     a=p.parse_args()
     try:
         v=Vault(a.directory);o=getpass.getpass("Owner token: ")
@@ -27,13 +29,23 @@ def main():
             print(json.dumps(job["files"],ensure_ascii=True,indent=2))
             if input("Type STAGE only after reviewing every line: ")!="STAGE":return
             v.put_github_job(o,a.ref,job);print("Staged.")
+        elif a.cmd=="import-cloudflare":
+            from .cloudflare import import_token
+            import_token(v,o,a.ref,private_read(a.file,300).decode().strip())
+            print("Encrypted Cloudflare token imported.")
+        elif a.cmd=="grant-cloudflare":
+            from .cloudflare import grant
+            print("Standing read-only role for zone",a.zone,"until",a.ttl,"seconds, maximum",a.max_reads,"reads")
+            if input("Type GRANT READ to enable: ")!="GRANT READ":return
+            grant(v,o,a.sid,a.ref,a.zone,a.ttl,a.max_reads)
+            print("Cloudflare read-only role enabled.")
         elif a.cmd=="developer-session":
             from .proposals import configure,policy_validate
             policy=policy_validate(json.loads(private_read(a.policy,600000)))
             print(json.dumps(policy,indent=2))
             if input("Type ENABLE AUTO or ENABLE MANUAL as shown: ")!=("ENABLE AUTO" if policy["auto"] else "ENABLE MANUAL"):return
             sess=v.open_session(o,a.agent,a.context,ttl=900,purpose="github.publish")
-            configure(v,o,sess["session_id"],policy)
+            configure(v,o,sess["session_id"],policy,a.github_ttl)
             fd=os.open(a.output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
             with os.fdopen(fd,"w") as f:json.dump(sess,f)
             print("Scoped developer session written privately.")

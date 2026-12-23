@@ -10,6 +10,10 @@ def main():
         """Request one approved use of a known secret reference; returns request ID, not secret."""
         return client.request(secret_ref,operation)
     @mcp.tool()
+    def cloudflare_zone_summary(zone_id:str)->dict:
+        """Read one owner-approved Cloudflare zone; never returns credentials."""
+        return client.cloudflare_zone(zone_id)
+    @mcp.tool()
     def propose_change(base_sha:str,files:dict[str,str],message:str)->dict:
         """Submit actual file contents within the owner-configured developer role."""
         return client.propose(base_sha,files,message)

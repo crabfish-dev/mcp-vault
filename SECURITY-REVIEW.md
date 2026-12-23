@@ -82,3 +82,13 @@ create a false sense of security, base changes fail closed, branch names are
 broker-generated and protected branches untouched, no agent can mint sessions,
 and the stop/revoke path works across the actual chosen transport. The
 published artifact is a prototype, not an independent security certification.
+
+## v0.6 multi-service role review
+Verify independent service authorization, expiry, budget, and stopping in the
+actual chosen transport, including a revoked global session. The Cloudflare
+bearer is not a dynamic installation token, so its provider-side scope and
+expiry must be checked by owner separately; broker revocation does not
+revoke it at Cloudflare. Inspect no raw token or response reaches model, UI,
+audit, logs, exception trace, or plaintext SQLite. Mock tests only, not
+independent review. Local process compromise, broad token accidentally imported,
+shared owner identity, and platform-level approvals remain separate concerns.

@@ -52,6 +52,8 @@ def main():
         @mcp.tool()
         def request_status(request_id:str)->dict:return client.rpc("status",request_id=request_id)
         @mcp.tool()
+        def cloudflare_zone_summary(zone_id:str)->dict:return client.rpc("cloudflare_zone",zone_id=zone_id)
+        @mcp.tool()
         def propose_change(base_sha:str,files:dict[str,str],message:str)->dict:return client.rpc("propose",base_sha=base_sha,files=files,message=message)
         @mcp.tool()
         def execute_use(request_id:str)->dict:return client.rpc("execute",request_id=request_id)

@@ -26,7 +26,7 @@ class MCPIntegration(unittest.TestCase):
                     async with stdio_client(params) as (read,write):
                         async with ClientSession(read,write) as client:
                             await client.initialize()
-                            self.assertEqual({t.name for t in (await client.list_tools()).tools},{"request_use","execute_use","propose_change"})
+                            self.assertEqual({t.name for t in (await client.list_tools()).tools},{"request_use","execute_use","propose_change","cloudflare_zone_summary"})
                             result=await client.call_tool("request_use",{"secret_ref":"fake-ref"})
                             self.assertFalse(result.isError)
                             rid=json.loads(result.content[0].text)["request_id"]

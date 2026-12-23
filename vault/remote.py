@@ -18,6 +18,10 @@ def create_remote(vault,allowed_hosts=None,allowed_origins=None):
         """Request a single use of an owner-staged credential or publication job."""
         return safe(vault.request,secret_ref,operation,uuid.uuid4().hex)
     @mcp.tool()
+    def cloudflare_zone_summary(zone_id:str)->dict:
+        from .cloudflare import read
+        return safe(lambda key:read(vault,key,zone_id))
+    @mcp.tool()
     def propose_change(base_sha:str,files:dict[str,str],message:str)->dict:
         from .proposals import propose
         return safe(lambda key:propose(vault,key,base_sha,files,message,uuid.uuid4().hex))
