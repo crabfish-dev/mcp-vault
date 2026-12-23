@@ -40,6 +40,9 @@ class Vault:
             c.executescript("""
             create table if not exists meta(name text primary key, value text not null);
             create table if not exists secret(ref text primary key, nonce blob, ciphertext blob);
+            create table if not exists meta_key(ref text primary key, nonce blob, ciphertext blob);
+            create table if not exists meta_role(sid text primary key,ref text,page text,expires integer,max_reads integer,used integer,revoked integer);
+            create table if not exists meta_read(id text primary key,sid text,page text,status text);
             create table if not exists cloudflare_key(ref text primary key, nonce blob, ciphertext blob);
             create table if not exists cloudflare_role(sid text primary key,ref text,zone text,expires integer,max_reads integer,used integer,revoked integer);
             create table if not exists cloudflare_read(id text primary key,sid text,zone text,status text);
@@ -257,4 +260,4 @@ class Vault:
         with self.tx() as c:
             self.owner(c,owner)
             def rows(q): return [dict(r) for r in c.execute(q)]
-            return {"refs":[r["ref"] for r in rows("select ref from secret")],"agents":rows("select id,revoked from agent"),"sessions":rows("select id,agent,context,expires,revoked from session"),"requests":rows("select request.*,session.context from request join session on request.session=session.id order by created desc"),"github_jobs":[{"ref":r["ref"],"description":json.loads(r["description"])} for r in rows("select * from github_job")],"cloudflare_roles":rows("select sid,zone,expires,max_reads,used,revoked from cloudflare_role"),"github_role_revoked":rows("select sid from github_role_revoked"),"audit":rows("select seq,timestamp,actor,event,request_id,detail from audit order by seq desc limit 100")}
+            return {"refs":[r["ref"] for r in rows("select ref from secret")],"agents":rows("select id,revoked from agent"),"sessions":rows("select id,agent,context,expires,revoked from session"),"requests":rows("select request.*,session.context from request join session on request.session=session.id order by created desc"),"github_jobs":[{"ref":r["ref"],"description":json.loads(r["description"])} for r in rows("select * from github_job")],"meta_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_role"),"cloudflare_roles":rows("select sid,zone,expires,max_reads,used,revoked from cloudflare_role"),"github_roles":rows("select s.id as sid,e.expires,p.used,json_extract(p.policy,'$.max_changes') as max_changes,json_extract(p.policy,'$.auto') as auto from session s join developer_policy p on s.id=p.sid left join github_role_expiry e on e.sid=s.id"),"github_role_revoked":rows("select sid from github_role_revoked"),"audit":rows("select seq,timestamp,actor,event,request_id,detail from audit order by seq desc limit 100")}

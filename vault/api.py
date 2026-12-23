@@ -14,6 +14,7 @@ class Session(Strict): agent:str; context:str; ttl:int=3600
 class Scope(Strict): session_id:str; ref:str; operation:str
 class Decision(Strict): approve:bool
 class Proposal(Strict): base_sha:str; files:dict[str,str]; message:str; request_id:str
+class MetaRead(Strict): page:str; request_id:str
 class CloudflareRead(Strict): zone:str; request_id:str
 class Action(Strict): ref:str; operation:str; request_id:str
 
@@ -65,6 +66,14 @@ def create_app(vault):
     def content(rid:str,authorization:str=Header("")):
         from .proposals import owner_content
         return owner_content(vault,bear(authorization),rid)
+    @app.post("/agent/meta/page")
+    def meta_page(body:MetaRead,authorization:str=Header("")):
+        from .meta import read
+        return read(vault,bear(authorization),body.page,body.request_id)
+    @app.post("/owner/sessions/{sid}/revoke-meta")
+    def revoke_meta(sid:str,authorization:str=Header("")):
+        from .meta import revoke
+        revoke(vault,bear(authorization),sid);return {"status":"revoked"}
     @app.post("/agent/cloudflare/zone")
     def cloudflare_zone(body:CloudflareRead,authorization:str=Header("")):
         from .cloudflare import read

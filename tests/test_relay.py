@@ -46,6 +46,20 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(self.send("execute",request_id=rid)["status"],"rejected")
         raw=Path(self.box.path).read_bytes()
         for value in ("SYNTHETIC_SECRET",self.s["session_token"],self.k["request_key"],self.k["response_key"]):self.assertNotIn(value.encode(),raw)
+    def test_nonblocking_receipt(self):
+        from unittest.mock import patch
+        from vault.meta import import_token,grant
+        import_token(self.v,self.o,"meta","SYNTHETIC_META_TEST_TOKEN");grant(self.v,self.o,self.s["session_id"],"meta","12345")
+        r=self.client.submit_receipt("meta_page",page_id="12345")
+        self.assertEqual(r["status"],"queued");self.assertFalse(r["execution_confirmed"])
+        status=self.client.check_receipt(r["relay_id"],r["expires"])
+        self.assertEqual(status["status"],"queued_or_processing");self.assertFalse(status["execution_confirmed"])
+        with patch("vault.meta.fetch_page",return_value={"page_id":"12345","followers_count":1}):
+            self.device.poll()
+        result=self.client.check_receipt(r["relay_id"],r["expires"])
+        self.assertEqual(result["status"],"response_received");self.assertTrue(result["execution_confirmed"])
+        self.assertEqual(result["result"]["result"]["followers_count"],1)
+        self.assertEqual(self.client.check_receipt(r["relay_id"],int(time.time())-1)["status"],"expired_unconfirmed")
     def test_invalid_pair_and_tamper(self):
         rid,exp=self.client.send("request",ref="demo",operation="demo.verify")
         item=self.device.h.call("GET","/pending")[0]

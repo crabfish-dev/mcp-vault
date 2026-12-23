@@ -1,8 +1,8 @@
-# MCP Vault · 0.6.0
+# MCP Vault · 0.7.0
 
 An experimental, local-first credential **use** broker, not a password manager.
 A model sees opaque references and authorized results, not the stored plaintext.
-The synthetic demo remains available; GitHub and Cloudflare integrations are mock-tested prototypes. **No production credentials until reviewed.**
+The synthetic demo remains available; GitHub, Cloudflare and Meta integrations are mock-tested prototypes. **No production credentials until reviewed.**
 Desktop and phone browsers share a responsive owner approval interface.
 
 ## Run
@@ -413,3 +413,104 @@ GitHub, replay, relay and synthetic demo tests remain. No live services.
 Cloudflare API references:
 https://developers.cloudflare.com/api/zones/methods/get/
 https://developers.cloudflare.com/fundamentals/api/reference/permissions/
+
+## v0.7: Meta Business Suite reporting starter, three roles and queued receipts
+
+The same MCP connection supports a separate Facebook Page follower summary.
+This is a narrow Meta Graph API integration for a Page managed in Business
+Suite, **not** a connection to all Business Suite functions. No Meta Ads API,
+spend, publishing, DMs, post scheduling, Instagram or lead/customer data.
+The sole operation is GET https://graph.facebook.com/v25.0/{page_id}?fields=id,followers_count
+with the token in the Authorization header, never the URL. The connector returns
+only the exact approved numeric Page ID and unsigned aggregate follower count;
+omitted/invalid metrics fail, not silently zero. Redirects, mismatched Page IDs,
+Graph error responses and arbitrary fields are rejected or ignored; no raw
+provider payloads enter model context.
+
+Meta version v25.0 is listed as supported until July 29, 2028 in the official
+version schedule when researched. The Page object documents followers_count.
+Before a real test the owner needs a Meta app and authorized Page access
+token for the relevant Page. Meta documents Page read permissions including
+pages_read_engagement, pages_read_user_content and pages_show_list in relevant
+access modes, with additional app review, access level, business verification
+and Page-task conditions depending on the app/asset. Use only the minimum
+read permissions required by the actual approved use case; do not grant posting,
+ads or messages permissions. This prototype does not issue OAuth tokens,
+verify actual token scopes or perform app review. If Graph requires app
+secret proof or a supported app configuration, fail closed and do not broaden
+permissions. No actual Meta app or account accessed here.
+
+From trusted private terminal on broker host, after independent review:
+
+```sh
+mcp-vault-admin import-meta meta-read /private/path/page-access-token
+mcp-vault-admin grant-meta SESSION_ID meta-read PAGE_ID --ttl 300 --max-reads 5
+```
+
+Type GRANT READ to enable. The role is immutable for the session and limited
+to 900 seconds/20 attempted reads or the parent session deadline. Call
+meta_page_summary(page_id) over stdio, Streamable HTTP or paired relay. On the
+same session, independent GitHub and Cloudflare permissions still apply.
+Stop Meta, Stop Cloudflare and Stop GitHub independently; stop entire session
+to block all future claims. A provider call already consumed/in flight cannot
+be retroactively cancelled. Token storage is separate per provider; no raw
+secret return. Provider-side expiry/revoke must be managed separately.
+
+### Remote work receipts (paired relay only)
+
+queue_meta_page_summary(page_id) and queue_execute(request_id) submit an
+encrypted bounded-120-second envelope and return relay ID, expiry, queued and
+execution_confirmed=false. relay_receipt_status(relay_id,expires) reports:
+
+- queued_or_processing: mailbox has no authenticated answer yet; it cannot
+  distinguish absent device, stalled worker, or in-flight provider call;
+- response_received: decrypted reply from paired device; only succeeded
+  outcome means execution_confirmed=true;
+- expired_unconfirmed: response deadline passed, no proof of execute/no-execute;
+- relay_unreachable or unavailable_unconfirmed: transport/auth/receipt could
+  not be verified.
+
+This is not durable long-running cloud execution. If Mac sleeps/offline
+nothing executes there until an authorized device polls within deadline. Do
+not retry a possibly executed publication on a fresh receipt. Inspect
+provider and local request status after reconnect. No public relay deployed.
+No direct MCP background connection to the vault while its machine is off.
+
+### Phone-first owner controls and hosting walkthrough
+
+Use the responsive owner web UI on a trusted local host; role rows show
+expiry and budget and independent stop buttons. On a phone, access through
+a deliberately configured private VPN/HTTPS connection (trusted certs,
+approved hosts, private firewall). Do not expose owner UI or plain HTTP
+outside loopback. No native mobile app, background push notification, MFA,
+biometric unlock or visual device testing in this version.
+
+For always-online remote work, use an owner-authorized trusted host for the
+vault service AND the polling worker, not just an opaque relay. Install source
+locally on that host, create a separate OS service account and private vault
+directory, configure system service restart and monitoring, backup/restore,
+certificate and patch lifecycle, then run the existing device worker on that
+host. The worker's vault key and provider tokens become sensitive there; use
+independent review before choosing a host. Existing relay remains encrypted
+transport only; it does not hold the vault or execute calls. No host deployed
+by this source work.
+
+Token lifecycle: use provider-issued narrowly scoped tokens, short provider
+expiry, separate opaque references. To rotate, revoke old provider token in
+provider UI, stop associated broker roles, import replacement under a new
+reference and create a new scoped session. Never overwrite a reference or
+log/token paste into chat. Old ciphertext remains in SQLite and backups;
+local secure deletion/rotation/unlock lifecycle are not implemented. Audit
+only broker operations and retained metadata, not entire agent activity.
+All v0.7 provider tests mock APIs; verify a disposable Page/account and secure
+transport after reviewer sign-off. GitHub live disposable test, actual mobile
+UI testing and remote host deployment still pending.
+
+Official documentation:
+- https://developers.facebook.com/docs/graph-api/reference/page/
+- https://developers.facebook.com/docs/graph-api/changelog/versions/
+- https://developers.facebook.com/docs/graph-api/guides/versioning/
+
+Run `python -m unittest discover -s tests -v` (33 synthetic tests). Retains
+the v0.6 demo and includes actual Streamable HTTP MCP session crossing all
+three scoped roles and a separate real HTTP loopback relay receipt test.

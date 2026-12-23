@@ -11,6 +11,8 @@ class Client:
     def request(self,ref,operation="demo.verify",request_id=None):
         r=self.http.post("/agent/requests",json={"ref":ref,"operation":operation,"request_id":request_id or uuid.uuid4().hex})
         return self.result(r)
+    def meta_page(self,page,request_id=None):
+        return self.result(self.http.post("/agent/meta/page",json={"page":page,"request_id":request_id or uuid.uuid4().hex}))
     def cloudflare_zone(self,zone,request_id=None):
         return self.result(self.http.post("/agent/cloudflare/zone",json={"zone":zone,"request_id":request_id or uuid.uuid4().hex}))
     def propose(self,base_sha,files,message,request_id=None):

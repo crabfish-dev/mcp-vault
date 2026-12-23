@@ -18,6 +18,8 @@ def main():
     d=subs.add_parser("developer-session");d.add_argument("agent");d.add_argument("context");d.add_argument("policy");d.add_argument("output");d.add_argument("--github-ttl",type=int,default=900)
     cf=subs.add_parser("import-cloudflare");cf.add_argument("ref");cf.add_argument("file")
     g=subs.add_parser("grant-cloudflare");g.add_argument("sid");g.add_argument("ref");g.add_argument("zone");g.add_argument("--ttl",type=int,default=300);g.add_argument("--max-reads",type=int,default=5)
+    meta=subs.add_parser("import-meta");meta.add_argument("ref");meta.add_argument("file")
+    mg=subs.add_parser("grant-meta");mg.add_argument("sid");mg.add_argument("ref");mg.add_argument("page");mg.add_argument("--ttl",type=int,default=300);mg.add_argument("--max-reads",type=int,default=5)
     a=p.parse_args()
     try:
         v=Vault(a.directory);o=getpass.getpass("Owner token: ")
@@ -29,6 +31,16 @@ def main():
             print(json.dumps(job["files"],ensure_ascii=True,indent=2))
             if input("Type STAGE only after reviewing every line: ")!="STAGE":return
             v.put_github_job(o,a.ref,job);print("Staged.")
+        elif a.cmd=="import-meta":
+            from .meta import import_token
+            import_token(v,o,a.ref,private_read(a.file,4096).decode().strip())
+            print("Encrypted Meta Page token imported.")
+        elif a.cmd=="grant-meta":
+            from .meta import grant
+            print("Standing read-only Meta Page role for page",a.page,"until",a.ttl,"seconds, maximum",a.max_reads,"reads")
+            if input("Type GRANT READ to enable: ")!="GRANT READ":return
+            grant(v,o,a.sid,a.ref,a.page,a.ttl,a.max_reads)
+            print("Meta Page read-only role enabled.")
         elif a.cmd=="import-cloudflare":
             from .cloudflare import import_token
             import_token(v,o,a.ref,private_read(a.file,300).decode().strip())

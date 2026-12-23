@@ -31,6 +31,17 @@ class RelayClient:
         if r["expires"]!=expiry or int(time.time())>=expiry:raise RuntimeError("expired or mismatched response")
         if r["response"] is None:return None
         return open_envelope(self.res,self.pair,rid,"response",expiry,r["response"])
+    def submit_receipt(self,method,**args):
+        rid,expiry=self.send(method,**args)
+        return {"relay_id":rid,"expires":expiry,"status":"queued","execution_confirmed":False}
+    def check_receipt(self,rid,expiry):
+        if not ID.fullmatch(rid) or type(expiry) is not int:raise ValueError("invalid receipt")
+        if time.time()>=expiry:return {"relay_id":rid,"status":"expired_unconfirmed","execution_confirmed":False}
+        try:r=self.result(rid,expiry)
+        except httpx.HTTPError:return {"relay_id":rid,"status":"relay_unreachable","execution_confirmed":False}
+        except Exception:return {"relay_id":rid,"status":"unavailable_unconfirmed","execution_confirmed":False}
+        if r is None:return {"relay_id":rid,"status":"queued_or_processing","execution_confirmed":False}
+        return {"relay_id":rid,"status":"response_received","execution_confirmed":r.get("status")=="succeeded","result":r}
     def rpc(self,method,**args):
         rid,expiry=self.send(method,**args)
         while time.time()<expiry:
@@ -49,6 +60,9 @@ class Device:
         if set(payload)!={"operation","args"} or not isinstance(payload["args"],dict):raise ValueError()
         op,a=payload["operation"],payload["args"]
         if op=="request" and set(a)=={"ref","operation"}:return self.v.request(self.session,a["ref"],a["operation"],rid)
+        if op=="meta_page" and set(a)=={"page_id"}:
+            from .meta import read
+            return read(self.v,self.session,a["page_id"],rid)
         if op=="cloudflare_zone" and set(a)=={"zone_id"}:
             from .cloudflare import read
             return read(self.v,self.session,a["zone_id"],rid)

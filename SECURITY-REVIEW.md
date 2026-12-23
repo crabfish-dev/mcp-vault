@@ -92,3 +92,16 @@ revoke it at Cloudflare. Inspect no raw token or response reaches model, UI,
 audit, logs, exception trace, or plaintext SQLite. Mock tests only, not
 independent review. Local process compromise, broad token accidentally imported,
 shared owner identity, and platform-level approvals remain separate concerns.
+
+## v0.7 Meta and asynchronous receipt review
+Before real token import, verify Meta's exact Page access mode, supported
+version, minimum scopes, provider expiry/rotation and app secret proof.
+Test Page ID mismatch, absent/malformed counts, denial, network timeout and
+credential-bearing error payload. No provider response string or secret should
+reach model, audit or log. Test role independence with all three active.
+Distinguish queued, pending/processing, authenticated response and expired
+unconfirmed; no claim mailboxes execute while device is unavailable. Verify
+lost reply reconciliation and no blind retries of side effects. Independently
+inspect actual mobile owner UI, HTTPS access, OS service account/key storage
+and always-online host deployment before relying on them. These are open
+security gates, not an independent audit.
