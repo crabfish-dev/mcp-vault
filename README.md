@@ -1,0 +1,352 @@
+# MCP Vault · 0.1.0
+
+An experimental, local-first credential **use** broker, not a password manager.
+A model sees opaque references and authorized results, not the stored plaintext.
+The first connector is deliberately a synthetic local service. **No production credentials.**
+Desktop and phone browsers share a responsive owner approval interface.
+
+## Run
+
+Python 3.11+; from this checkout:
+
+```sh
+python -m venv .venv
+source .venv/bin/activate
+pip install -e .
+mcp-vault init
+mcp-vault serve
+```
+
+Open http://127.0.0.1:8765 on the same machine. Enter the one-time owner token privately.
+Create a synthetic secret with ref `demo-secret`, register an agent, create a session
+with a conversation label, and grant that session `demo.verify` for the reference.
+Copy the resulting short-lived session token privately. Keep owner tokens separate.
+
+For a local MCP client that supports stdio, configure the server command
+`mcp-vault-mcp` in the same environment, with `VAULT_URL=http://127.0.0.1:8765`
+and `VAULT_SESSION_TOKEN` injected securely by the client runtime. Do not put real
+credentials in the config, chat, screen recording or repo. The token is a scoped
+broker capability, not a downstream secret. Request `request_use` for
+`demo-secret`; refresh the web approval inbox and approve the exact request;
+then invoke `execute_use` on the returned ID. A second execution is rejected.
+Deny or revoke a session to invalidate future uses.
+
+SDK usage:
+
+```py
+from vault.sdk import Client
+# session_token comes from owner-mediated provisioning, never an LLM prompt.
+client = Client("http://127.0.0.1:8765", session_token)
+request = client.request("demo-secret")
+# owner approves request in web UI
+result = client.execute(request["request_id"])
+```
+
+## Security design
+
+Separate owner and runtime bearer capabilities; agent/session labels are metadata,
+not authentication from ChatGPT. Owner creates each session and explicitly grants
+an operation for a single reference. Session expiry is bounded to 24 hours;
+each request needs one-time approval within five minutes. SQLite transactions
+serialize consume/deny/revoke; a request ID cannot be reused. AES-256-GCM with random
+96-bit nonces and reference-bound authenticated data encrypts payloads; directory
+and key permissions are checked. A local master-key file is separate from SQLite
+but located on the same machine. Audit HMAC chain detects modified log entries,
+not deletion of a suffix or an attacker with the master key; export/checkpoint
+signed roots externally in a production design. Audit metadata and secret labels
+are not encrypted; use opaque labels, never secret values. No arbitrary URL,
+header, argument, script, or secret-read MCP tool. Schema rejects unknown fields
+and validation errors never echo bodies. HTTP access logs disabled.
+
+### Trust boundary and limitations
+
+This proof of concept isn't safe against malicious local processes with access
+to the vault directory or broker process. No OS keychain, recovery/rotation,
+biometric auth, hardware-backed device pairing, production OAuth, real connector,
+native mobile package, external security review, or ChatGPT-specific MCP
+integration yet. Owner session token is privileged; no shared bearer across
+untrusted clients. Agent credentials are provisioned manually and session
+tokens are bearer capabilities: a stolen one can issue scoped requests until
+expiry or revocation, but approval is required for each use. No claim of
+zero-knowledge remote hosting. Audit covers validated broker operations, not
+all tools or unauthenticated network attempts; logs have metadata only.
+Use synthetic data and trustworthy local environment only.
+
+## LAN, remote and mobile roadmap
+
+Loopback by default. For a private test with separately issued trusted TLS certs,
+set `VAULT_ALLOWED_HOSTS` to the intended LAN hostname or IPv4 address and run
+`mcp-vault serve --host <LAN-address> --tls-cert <cert> --tls-key <key>`.
+Phone browser uses that hostname and port, not its own localhost. Restrict firewall
+to paired devices. Never forward the port publicly; the prototype does not implement
+device pairing (owner token is the test authentication mechanism). HTTPS and
+user-managed TLS trust must work before sending token; don't bypass cert checks.
+Mobile UI is responsive web, not iOS/Android integration.
+
+Remote design: local daemon maintains an authenticated outbound connection to an
+untrusted relay; remote MCP server authenticates client with scoped, audience-bound
+tokens. Pair devices with a user-verified key fingerprint, protect operations with
+end-to-end encrypted/authenticated envelopes, require nonce/expiry/replay validation,
+and bind owner approval to the exact operation, destination, client identity, and
+request ID. Relay stores ciphertext only; decrypt/execute locally, return filtered
+results. Policy must be enforced on local executor even if relay compromised.
+Avoid arbitrary proxies and credential passthrough. Build and review real connectors
+individually, validation for redirect/SSRF/output leakage; prefer scoped OAuth.
+A remote agent needs a supported integration and the local device awake; neither
+relay nor unattended mobile background execution is implemented.
+
+## Tests
+```sh
+python -m unittest discover -s tests -v
+```
+Includes real MCP stdio client against HTTP listener and synthetic vault, plus
+deny-by-default, cross-session, replay, expiry, revoke, malformed inputs, ciphertext
+tamper, audit tamper and plaintext leakage checks.
+
+## v0.2: owner-staged GitHub App publication
+
+**Experimental, mock-tested only.** The owner creates and installs their own GitHub
+App on selected repositories (Contents read/write; Pull requests read/write only
+if PR creation wanted; Metadata read). Never configure bypass permissions.
+Owner initializes an empty repository outside the broker (for example create
+an initial README from GitHub's authenticated UI); this connector requires an
+existing base branch and known commit SHA. No actual remote setup was performed.
+
+**v0.4 replaces browser staging and the old job schema.** Migrate via a
+fresh vault directory; revoke any older demo/publication sessions; do not import
+a v0.2/v0.3 key-bearing job. The owner imports a separate GitHub key via local
+terminal using private 0600 PEM file (outside repo, chat, and stream):
+
+```sh
+mcp-vault-admin import-key app-key /private/path/app.pem
+```
+
+The command prompts for owner token with echo disabled; it validates an RSA key,
+encrypts it in the vault, and does not print it. The original downloaded file
+still exists; protect or remove it under your local retention procedure.
+Create a 0600 job JSON file separately, **no private key or credentials**:
+
+```json
+{
+ "app_id": 123,
+ "installation_id": 456,
+ "key_ref": "app-key",
+ "owner": "your-org",
+ "repo": "your-repo",
+ "base_branch": "main",
+ "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+ "branch": "mcp-vault/feature-1",
+ "files": {"README.md": "Example content"},
+ "message": "Document feature",
+ "create_pr": true
+}
+```
+
+In a private terminal, `mcp-vault-admin stage-job job-ref /private/path/job.json`
+displays exact escaped file contents and digest metadata. Type STAGE after
+human review. Register a distinct agent through private owner UI, then use
+`mcp-vault-admin publication-session agent-id task-context job-ref session.json`
+to produce a 15-minute publication-only session and scoped grant; configure a
+separate approved client privately. Ordinary UI/legacy sessions are permanently
+demo-only. Do not reuse the demo tunnel/session.
+
+Job and signing key are separately encrypted under distinct references. Approval displays repo,
+base, exact SHA, branch, commit message, PR intent and SHA256 of each file.
+Inspect exact file content before staging; hashes are not a substitute for a
+human diff review. Never stage raw credentials in a publication file or message.
+Grant the reference only to the intended session and operation
+`github.publish`. Use the same two-phase request and execute pattern.
+The model cannot supply a replacement repository, branch, SHA, URL or contents
+at execution. App JWT signed locally with RS256; installation token requested
+for the named repository and minimum permissions, never returned to the agent.
+API host fixed, redirects disabled; returned repository, exact permissions and expiration validated before use. Token revoked best effort after use; result reports whether revocation was confirmed. A failed or ambiguous ref write is reported as uncertain, not as success.
+Only a new mcp-vault/* branch can be created; existing branches are never
+updated, default branch never written, no force writes. GitHub rejects policy
+restrictions; this implementation does not inspect all branch rules. Base checked
+twice (not atomic with create-ref; exact approved parent remains pinned).
+If PR fails after branch creation, result reports PR unconfirmed, not rollback.
+If network/process fails during a mutation, inspect GitHub manually; do not retry
+blindly. A request is durably consumed before any remote operation; revocation
+after consumption cannot cancel in-flight calls. Staged publication jobs are immutable and once consumed cannot be requested again, even with a fresh request ID. Reconcile provider state first; stage a new job only after a separate review.
+
+## v0.2: authenticated remote MCP
+
+In addition to the owner UI server, run a separate process against the same
+private vault directory:
+
+```sh
+mcp-vault remote --port 8766
+```
+
+Endpoint http://127.0.0.1:8766/mcp speaks stateless MCP Streamable HTTP with a
+pre-issued per-session Authorization: Bearer capability. It authenticates every
+HTTP request, revalidates session at request/execute, protects against host
+rebinding and exposes only request_use/execute_use. Owner API not exposed here.
+For private LAN use, provide trusted TLS cert/key, explicit --allowed-host
+(e.g. vault.local:8766), and bind a private interface; restrict access by firewall
+or authenticated VPN. Don't expose a public listener. No OAuth authorization
+server or discovery, no zero-trust relay, no dynamic pairing yet. Existing MCP
+clients that accept custom bearer headers can test this transport; ChatGPT's
+custom remote MCP connection is **not** verified and may require supported
+OAuth flow and an accessible HTTPS endpoint. Do not copy the token into chat.
+No real installation token or GitHub network mutation was used in tests.
+
+Sources:
+- https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation
+- https://docs.github.com/en/rest/git/trees
+- https://docs.github.com/en/rest/git/refs
+
+## v0.3: outbound encrypted relay (experimental)
+
+This is independent of FishEye, ChatGPT, and the cloud desktop environment.
+A device can keep its vault local, poll a separately deployed mailbox over
+HTTPS, execute only locally approved operations, and post sealed responses.
+The remote agent's MCP adapter uses the separate encrypted mailbox client.
+Neither side opens an inbound port on the vault device.
+
+Generate one pair per isolated agent session, on a trusted offline computer:
+
+```sh
+mcp-vault-relay pair --prefix demo-pair
+```
+
+Three private 0600 files are emitted. Transfer each individually through
+an authenticated private channel, never chat, source control, or livestream:
+- demo-pair-relay.json: routing pair ID and role tokens ONLY, no encryption keys.
+- demo-pair-device.json: device token and two directional AEAD keys.
+- demo-pair-client.json: client token and the same directional AEAD keys.
+
+On relay host (private directory owned by service identity):
+
+```sh
+umask 077
+mcp-vault-relay provision --db relay.sqlite --config demo-pair-relay.json
+mcp-vault-relay serve --db relay.sqlite --host 127.0.0.1 --port 8770
+```
+
+A regular deployment should run on a private VPN-accessible server with managed
+TLS certificates and firewall, or behind a deliberately configured HTTPS reverse
+proxy. Do not expose the default test listener publicly. HTTPS certificate
+verification is required; do not turn it off. To bind a non-loopback address
+directly the CLI requires --tls-cert and --tls-key. No TLS certificate
+provisioning or internet deployment is included.
+
+On the device, run the owner UI as before; create the session, grant only the
+needed operation and reference, and privately save the scoped session token in
+a 0600 JSON file with key session_token. Then:
+
+```sh
+mcp-vault-relay device --url https://YOUR-PRIVATE-RELAY --config demo-pair-device.json --vault ~/.mcp-vault --session-config session.json
+```
+
+On the remote agent's machine configure a stdio MCP server:
+`mcp-vault-relay mcp --url https://YOUR-PRIVATE-RELAY --config demo-pair-client.json`.
+For a same-machine synthetic test only, both commands can use
+http://127.0.0.1:8770. MCP tools are request_use, request_status, execute_use.
+The owner approves on their device through the existing local UI.
+To disable a pair, revoke the device-side vault session as well as
+`mcp-vault-relay revoke --db relay.sqlite --pair PAIR_ID` on relay host.
+Revoke the vault session immediately if the relay is untrusted.
+
+Envelope protocol uses AES-256-GCM with distinct random 256-bit keys for each
+pair and direction. Fresh 96-bit nonces and authenticated pair ID, message ID,
+direction, protocol version and expiry bind each envelope; payload allows only
+request, status and execute. Relay hashes role tokens, stores sealed ciphertext
+and routing metadata, and cannot decrypt or execute. Vault session credential
+never leaves device. Device durably claims message ID before dispatch; duplicate
+deliveries return stored encrypted response, not a second execution. If the
+worker crashes after claiming and before storing a response, the operation is
+intentionally unresolved; reconcile local request status and provider state,
+never blindly retry. Relay restart preserves mailbox; response expiry bounds
+delivery. Local broker consumes actual action before outbound provider mutation.
+
+**Not production ready**: manual pairing requires secure transfer of shared
+keys; no biometric approval, signed device identity, hardware-backed encryption,
+forward secrecy, OAuth/discovery, automatic key rotation, tenant quotas,
+malicious-relay availability guarantees, retention cleanup, or external audit.
+Relay sees timing, pair IDs, expiry and ciphertext sizes; bearer tokens visible
+to the relay allow routing impersonation but not new valid encrypted messages.
+A stolen client or device config compromises that pair's traffic; vault session
+policy still applies. Relay can suppress messages, delay responses and retain
+ciphertext. SQLite holds durable receipts and needs access control/backups and a
+production retention plan; never delete replay receipts while a valid envelope
+could still be delivered. Revoking relay routing cannot undo an already
+executing action. Only one worker per pair supported operationally. Mobile native
+background polling, deployment across the public internet and ChatGPT custom
+connector integration are not demonstrated. Current tests use localhost HTTP
+with no real secrets. A live HTTPS host requires a separate security review.
+
+Run `python -m unittest discover -s tests -v` (18 tests, including local real
+HTTP server restart, duplicate delivery, tamper/expiry and revocation checks).
+
+## v0.5: developer role, manual review or automatic publication
+
+One-time owner policy setup permits remote coding agents to submit actual
+file contents without the owner manually transferring every revision. The
+default is manual: each proposal requires ordinary approval. An owner may
+explicitly opt into automatic approval for the specific short-lived session.
+This is a broker policy, **not** blanket authorization in ChatGPT or other
+client tools; those platforms may retain their own confirmation gates.
+
+Create a private 0600 policy JSON, after importing the signing key locally,
+registering a dedicated agent, and verifying the exact initialized default
+branch SHA:
+
+```json
+{
+ "app_id": 123,
+ "installation_id": 456,
+ "key_ref": "app-key",
+ "owner": "your-org",
+ "repo": "your-repo",
+ "base_branch": "main",
+ "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+ "branch_prefix": "mcp-vault/billie-",
+ "paths": ["README.md", "src/app.py"],
+ "auto": false,
+ "create_pr": true,
+ "max_changes": 2
+}
+```
+
+Run `mcp-vault-admin developer-session agent-id context policy.json session.json`
+privately. Explicitly type ENABLE MANUAL or ENABLE AUTO depending on selected
+policy. The output session is 15 minutes long, immutable and bound to exact
+repo/base SHA/paths, mode, branch prefix and max 1–10 proposals total.
+Each proposal expires in five minutes. No initial grant to arbitrary secrets.
+An agent cannot change its role, expand paths, choose target repo or branch,
+or grant itself other operations. Session revocation stops future actions,
+not an already-consumed in-progress network write.
+
+Connect the authorized MCP client with this session (existing direct transport
+or v0.3 relay device). Call:
+
+1. `propose_change(base_sha, files, message)`: full UTF-8 file replacements,
+   not shell commands, URL fetches or arbitrary patches. Exact filenames must
+   be pre-allowed, and sensitive extensions and credential-like content
+   are rejected. Contents encrypted and pinned to immutable job.
+2. Manual role: owner views exact file contents in approval inbox, reviews
+   against base externally, approves. Auto role: bounded policy marks proposal
+   approved immediately; no additional per-proposal approval required.
+3. `execute_use(request_id)`: create one new random branch with the approved
+   prefix (never update existing branches or default), commit files and
+   optionally create PR to the fixed base. GitHub token scope and TTL checked.
+   Execution consumes the proposal even on error. Inspect GitHub manually on
+   ambiguous result; do not retry blindly.
+
+This initial version allows only new feature branches from a single pinned
+base commit per role, not incremental updates to the same branch or automatic
+merge. It cannot bootstrap an empty GitHub repo: owner must initialize it
+once (e.g. README using GitHub UI), confirm base SHA and selected app
+installation, then complete independent review and disposable-repo test
+in SECURITY-REVIEW.md. Later role provisioning can pin a new base.
+No real credentials in the demo; an automated role is intentionally limited
+to explicit file allowlist, small payloads (50 files max, 100KB/file, 500KB
+total), up to 10 proposals, and 15-minute lifetime. Secret scanner is heuristic
+and cannot guarantee generated files contain no sensitive information.
+Auto mode should initially be used solely for nonsecret disposable source
+with a private test app, not important repositories or production credentials.
+
+24 synthetic tests cover manual/auto proposals, real MCP tool invocation to
+mock GitHub API, scope, immutable role, expiry/revocation, replay and previous
+connector/relay cases. No actual account or GitHub write tested.
