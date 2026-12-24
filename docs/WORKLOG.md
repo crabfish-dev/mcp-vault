@@ -2,6 +2,9 @@
 
 Append at meaningful checkpoints. Source commits are linked where known; old entries are retained. This is a technical history, not a place for secrets, raw logs or private context.
 
+## 2026-12-24 10:26 — macOS revalidation
+- [0e05b8b](https://github.com/crabfish-dev/mcp-vault/commit/0e05b8b8af365ee1167f76860d3cd227c8dbcdf9) synced into the clean local v0.9 checkout. Python 3.14: 42 tests passed and synthetic demo passed, including the new actual local MCP/loopback test with mock provider. No real token, provider call or DNS change.
+
 ## 2026-12-24 10:23 — Cloudflare acceptance preparation
 - 42 tests pass on Linux; real stdio MCP and loopback HTTP with a mocked Cloudflare upstream. Read/incorrect-zone denial, service stop with independent demo still available, full session revoke and audit verified.
 - Handle documented optional paused field without inferring a boolean; add schema fixtures. No nameserver changes, real provider credentials or live provider requests.
