@@ -1,7 +1,7 @@
 # Current development checkpoint
 
-Updated: 2026-12-24 14:00 UTC  
-Verified code: [local MCP acceptance commit](https://github.com/crabfish-dev/mcp-vault/commit/0e05b8b8af365ee1167f76860d3cd227c8dbcdf9)  
+Updated: 2026-12-24 14:52 UTC  
+Verified code: [remediation revision](https://github.com/crabfish-dev/mcp-vault/commit/741685b8049c68a7414adbe38f65ee8386bcfbb7)
 Development branch: main. The current acceptance patch follows the verified v0.9 baseline; inspect Git HEAD for its exact commit.
 
 ## Goal
@@ -18,9 +18,11 @@ One provider-neutral MCP service that lets an authorized agent act under scoped,
 
 - Owner-selected active-zone comparison via existing authenticated CLI returned active/not paused. No DNS modification, no token enrollment and no Vault-mediated live provider call. Independent review brief prepared: [review packet](INDEPENDENT-REVIEW-PACKET.md).
 
+- Separate security review and remediation completed for targeted code findings; Linux 50/50 (author) and Mac 50/50 (separate reviewer), focused retest 8/8. Actual synthetic Keychain restart, stop, item deletion and running/startup denial verified. ACL and isolated lock test blocked by current keyring library ignoring explicit Keychain target. See [review results](INDEPENDENT-REVIEW-RESULTS.md). No live credential enrolled.
+
 ## Next acceptance milestones
-1. Independent review of the code and credential handling against SECURITY-REVIEW.md; local MCP acceptance now passes on both platforms; independent reviewer still needed.
-2. Cloudflare: pending-zone and omitted-paused response fixtures now pass; after review, enroll short-lived Zone Read for exactly one disposable zone. Compare actual status with dashboard; stop the role and verify the next read is denied and the other role still works. Revoke test token separately. Pending zones do not require nameserver changes.
+1. Complete explicit Keychain-targeting and isolated OS identity/ACL lock acceptance; independent targeted code retest passed, no production readiness or professional audit.
+2. Cloudflare: pending-zone and omitted-paused response fixtures now pass; after remaining gate clears, enroll short-lived Zone Read for exactly one disposable zone. Compare actual status with dashboard; stop the role and verify the next read is denied and the other role still works. Revoke test token separately. Pending zones do not require nameserver changes.
 3. GitHub: temporary app/key procedure and disposable initialized repo; create one harmless new branch/commit, confirm head, reject replay, revoke credentials. No default-branch change. App signing keys require explicit deletion; installation tokens expire separately.
 4. Meta/Instagram: scoped test assets, Page and professional-account follower reads, historical Ads metrics matched to Ads Manager; distinguish no report rows from zeros or failure. No ad spend or live publishing.
 5. X: design and implement read-only fixed-scope connector; verify current API access and charges before calling. Not implemented in v0.9.
