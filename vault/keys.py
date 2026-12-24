@@ -45,6 +45,9 @@ class MacKeychainProvider:
         except Exception:raise RuntimeError("Keychain unavailable or denied; no fallback") from None
 
 def select(name):
+    if name=="macos-disposable-keychain":
+        from .disposable_keychain import DisposableKeychainProvider
+        return DisposableKeychainProvider()
     if name=="dev-file":return DevFileProvider()
     if name=="macos-keychain":return MacKeychainProvider()
     raise RuntimeError("unknown key provider")

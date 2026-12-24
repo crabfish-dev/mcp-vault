@@ -42,7 +42,8 @@ class Vault:
         provider=select(key_provider) if isinstance(key_provider,str) else key_provider
         self.key_provider=provider.name
         self._provider=provider
-        self.executor=self.executor or LocalExecutor(allow_provider=provider.name!="dev-file")
+        self.executor=self.executor or LocalExecutor(allow_provider=provider.name!="dev-file" and not getattr(provider,"synthetic_only",False))
+        if getattr(provider,"synthetic_only",False) and getattr(self.executor,"allow_provider",True):raise RuntimeError("disposable backend cannot execute providers")
         fd=os.open(self.directory/".init.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,"rb+") as lock:
             self._check_private_stat(os.fstat(lock.fileno()))
@@ -76,6 +77,7 @@ class Vault:
             path=Path(str(self.db)+suffix)
             if path.exists() or path.is_symlink():self._check_private_stat(path.lstat())
     def require_provider_import(self):
+        if getattr(self._provider,"synthetic_only",False):raise VaultError("disposable_provider_import_denied",403)
         if self.key_provider=="dev-file" and not self._test_provider_imports:
             raise VaultError("dev_file_provider_import_denied",403)
     def stop(self,owner):

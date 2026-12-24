@@ -11,7 +11,7 @@ def private_read(path,limit):
         return f.read(limit+1)
 def main():
     p=argparse.ArgumentParser();p.add_argument("--directory",default=str(Path.home()/".mcp-vault"))
-    p.add_argument("--key-provider",choices=["macos-keychain","dev-file"],default="macos-keychain")
+    p.add_argument("--key-provider",choices=["macos-keychain","dev-file","macos-disposable-keychain"],default="macos-keychain")
     subs=p.add_subparsers(dest="cmd",required=True)
     k=subs.add_parser("import-key");k.add_argument("ref");k.add_argument("file")
     j=subs.add_parser("stage-job");j.add_argument("ref");j.add_argument("file")

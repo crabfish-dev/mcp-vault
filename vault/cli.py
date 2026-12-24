@@ -5,7 +5,7 @@ from .api import create_app
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--directory",default=os.path.expanduser("~/.mcp-vault"))
-    p.add_argument("--key-provider",choices=["macos-keychain","dev-file"],default="macos-keychain")
+    p.add_argument("--key-provider",choices=["macos-keychain","dev-file","macos-disposable-keychain"],default="macos-keychain")
     sub=p.add_subparsers(dest="cmd",required=True)
     sub.add_parser("init")
     serve=sub.add_parser("serve")

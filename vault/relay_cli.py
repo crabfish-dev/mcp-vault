@@ -25,7 +25,7 @@ def main():
             q.add_argument("--tls-cert");q.add_argument("--tls-key")
     for name in ("device","mcp"):
         q=s.add_parser(name);q.add_argument("--config",required=True);q.add_argument("--url",required=True)
-        if name=="device":q.add_argument("--vault",required=True);q.add_argument("--session-config",required=True);q.add_argument("--key-provider",choices=["macos-keychain","dev-file"],default="macos-keychain")
+        if name=="device":q.add_argument("--vault",required=True);q.add_argument("--session-config",required=True);q.add_argument("--key-provider",choices=["macos-keychain","dev-file","macos-disposable-keychain"],default="macos-keychain")
     a=p.parse_args()
     if a.cmd=="pair":
         k=generate_pair();common={x:k[x] for x in ("pair","request_key","response_key")}
