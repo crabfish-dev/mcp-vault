@@ -2,6 +2,10 @@
 
 Append at meaningful checkpoints. Source commits are linked where known; old entries are retained. This is a technical history, not a place for secrets, raw logs or private context.
 
+## 2026-12-24 14:00 — live test preparation
+- Existing provider CLI confirmed owner-selected active zone is active/not paused as a comparison baseline; no DNS changes or token enrollment. This is not a disposable zone or a Vault-mediated read.
+- Added independent review packet with exact revision, observed runtime inventory, scope, required evidence and sign-off gate. Real credentials remain blocked until review.
+
 ## 2026-12-24 10:26 — macOS revalidation
 - [0e05b8b](https://github.com/crabfish-dev/mcp-vault/commit/0e05b8b8af365ee1167f76860d3cd227c8dbcdf9) synced into the clean local v0.9 checkout. Python 3.14: 42 tests passed and synthetic demo passed, including the new actual local MCP/loopback test with mock provider. No real token, provider call or DNS change.
 
