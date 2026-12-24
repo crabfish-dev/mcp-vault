@@ -51,8 +51,12 @@ def create_remote(vault,allowed_hosts=None,allowed_origins=None):
         """Execute an approved action once, without returning raw credentials."""
         return safe(vault.execute,request_id)
     app=mcp.streamable_http_app()
+    from .bounds import bounded_body,RequestBudget
+    ingress=RequestBudget()
+    body_app=bounded_body(app)
     async def wrapped(scope,receive,send):
         if scope["type"]!="http":return await app(scope,receive,send)
+        if not ingress.allow():return await JSONResponse({"error":"rate_limit"},429)(scope,receive,send)
         headers=dict(scope.get("headers",[]))
         auth=headers.get(b"authorization",b"")
         if not auth.startswith(b"Bearer ") or len(auth)>256:
@@ -63,6 +67,6 @@ def create_remote(vault,allowed_hosts=None,allowed_origins=None):
         except (VaultError,UnicodeError):
             return await JSONResponse({"error":"unauthorized"},401,headers={"WWW-Authenticate":"Bearer"})(scope,receive,send)
         marker=credential.set(key)
-        try:return await app(scope,receive,send)
+        try:return await body_app(scope,receive,send)
         finally:credential.reset(marker)
     return wrapped

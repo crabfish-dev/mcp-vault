@@ -36,7 +36,10 @@ class KeyTests(unittest.TestCase):
     def test_dev_file_provider_denies_real_connector_and_ui_grant(self):
         with tempfile.TemporaryDirectory() as d:
             v=Vault(d,"dev-file");o=v.bootstrap();v.register(o,"agent");s=v.open_session(o,"agent","ctx")
-            import_token(v,o,"fake","SYNTHETIC_TEST_ONLY_TOKEN")
+            with self.assertRaises(VaultError):import_token(v,o,"fake","SYNTHETIC_TEST_ONLY_TOKEN")
+            from vault.executor import LocalExecutor
+            fixture=Vault(d,"dev-file",executor=LocalExecutor())
+            import_token(fixture,o,"fake","SYNTHETIC_TEST_ONLY_TOKEN")
             c=TestClient(create_app(v));body={"provider":"cloudflare","session_id":s["session_id"],"ref":"fake","resource_id":"1"*32,"ttl":30,"max_reads":1}
             self.assertEqual(c.post("/owner/read-roles",headers={"Authorization":"Bearer "+s["session_token"]},json=body).status_code,401)
             self.assertEqual(c.post("/owner/read-roles",headers={"Authorization":"Bearer "+o},json=body).status_code,200)

@@ -6,3 +6,4 @@ dist/
 *.sqlite*
 .vault/
 .env
+build/

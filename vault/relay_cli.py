@@ -37,7 +37,7 @@ def main():
     elif a.cmd=="revoke":Mailbox(a.db).revoke(a.pair)
     elif a.cmd=="serve":
         if a.host not in ("127.0.0.1","localhost") and not(a.tls_cert and a.tls_key):p.error("TLS required")
-        uvicorn.run(create_relay(Mailbox(a.db)),host=a.host,port=a.port,ssl_certfile=a.tls_cert,ssl_keyfile=a.tls_key,access_log=False)
+        uvicorn.run(create_relay(Mailbox(a.db)),host=a.host,port=a.port,ssl_certfile=a.tls_cert,ssl_keyfile=a.tls_key,access_log=False,limit_concurrency=32,timeout_keep_alive=5)
     elif a.cmd=="device":
         dev=Device(a.url,**read_private(a.config),vault=Vault(a.vault,a.key_provider),session_token=read_private(a.session_config)["session_token"])
         while True:

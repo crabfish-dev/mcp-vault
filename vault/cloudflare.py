@@ -1,6 +1,7 @@
 """Owner-bound read-only Cloudflare zone summary. No generic API proxy."""
 import json, os, re, uuid
 import httpx
+from .bounds import bounded_request
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from .core import VaultError,identifier,now
 
@@ -13,7 +14,7 @@ def fetch_zone(zone,token,transport=None):
     if not ZONE.fullmatch(zone):raise ProviderRejected()
     try:
         with httpx.Client(base_url="https://api.cloudflare.com",follow_redirects=False,trust_env=False,timeout=10,transport=transport) as client:
-            r=client.get("/client/v4/zones/"+zone,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
+            r=bounded_request(client,"GET","/client/v4/zones/"+zone,headers={"Accept-Encoding":"identity","Authorization":"Bearer "+token,"Accept":"application/json"})
     except httpx.HTTPError:raise ProviderOffline() from None
     if r.status_code!=200:raise ProviderRejected()
     try:
@@ -29,6 +30,7 @@ def fetch_zone(zone,token,transport=None):
     return {"zone_id":zone,"status":status,"paused":paused}
 
 def import_token(v,owner,ref,token):
+    v.require_provider_import()
     ref=identifier(ref)
     if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{20,200}",token):raise VaultError("invalid_cloudflare_token")
     nonce=os.urandom(12)
@@ -54,7 +56,8 @@ def revoke(v,owner,sid):
     sid=identifier(sid)
     with v.tx() as c:
         v.owner(c,owner);c.execute("update cloudflare_role set revoked=1 where sid=?",(sid,))
-        v.audit(c,"owner","cloudflare_role_revoked",detail=sid)
+        recorded=v.safety_audit(c,"cloudflare_role_revoked",detail=sid)
+    return {"status":"revoked","audit_recorded":recorded}
 
 def read(v,credential,zone,request_id=None):
     rid=identifier(request_id or uuid.uuid4().hex)

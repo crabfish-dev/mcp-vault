@@ -1,4 +1,4 @@
-import os
+import os,re
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -29,19 +29,41 @@ def create_app(vault):
     async def handle(req,exc): return JSONResponse({"error":exc.code},status_code=exc.status)
     @app.exception_handler(RequestValidationError)
     async def invalid(req,exc): return JSONResponse({"error":"invalid_request"},status_code=422)
+    from .bounds import bounded_body,RequestBudget
+    ingress= RequestBudget()
+    safety_ingress=RequestBudget(30)
+    app.add_middleware(bounded_body)
     @app.middleware("http")
     async def guard(req:Request,call_next):
+        path=req.url.path
+        safety=req.method=="POST" and (path=="/owner/stop" or re.fullmatch(r"/owner/sessions/[A-Za-z0-9_.:-]{1,80}/revoke(?:-(?:github|cloudflare|meta|meta_ads|meta_campaign|instagram))?",path))
+        # Owner safety controls have independent capacity; fake owner requests
+        # may not consume authenticated reserve. Owner digest auth is cheap.
+        if not safety and not ingress.allow():return JSONResponse({"error":"rate_limit"},429)
         # No cross-origin calls, DNS rebinding, or cookie authentication.
         host=req.headers.get("host","")
         allowed={"127.0.0.1","localhost","[::1]","testserver"}|set(filter(None,os.getenv("VAULT_ALLOWED_HOSTS","").split(",")))
         if host.split(":")[0] not in allowed and host not in allowed: return JSONResponse({"error":"invalid_host"},400)
         origin=req.headers.get("origin")
         if origin and origin not in (f"http://{host}",f"https://{host}"):return JSONResponse({"error":"invalid_origin"},403)
+        if req.url.path.startswith(("/owner/","/agent/")):
+            try:
+                key=bear(req.headers.get("authorization"))
+                with vault.tx() as c:
+                    if req.url.path.startswith("/owner/"):vault.owner(c,key)
+                    else:vault.session(c,key)
+                if safety:
+                    if not safety_ingress.allow():return JSONResponse({"error":"rate_limit"},429)
+                    req.scope["vault_owner_safety"]=True
+            except HTTPException:return JSONResponse({"error":"unauthorized"},401)
+            except VaultError as exc:return JSONResponse({"error":exc.code},exc.status)
         resp=await call_next(req)
         resp.headers.update({"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"})
         return resp
     @app.get("/",response_class=HTMLResponse)
     def page():return Path(__file__).with_name("index.html").read_text()
+    @app.post("/owner/stop")
+    def stop(authorization:str=Header("")):return vault.stop(bear(authorization))
     @app.get("/owner/overview")
     def overview(authorization:str=Header("")):return vault.overview(bear(authorization))
     @app.post("/owner/secrets")
@@ -65,7 +87,7 @@ def create_app(vault):
         vault.allow(bear(authorization),body.session_id,body.ref,body.operation);return {"status":"allowed"}
     @app.post("/owner/sessions/{sid}/revoke")
     def revoke(sid:str,authorization:str=Header("")):
-        vault.revoke(bear(authorization),sid);return {"status":"revoked"}
+        return vault.revoke(bear(authorization),sid)
     @app.post("/owner/requests/{rid}/decision")
     def decide(rid:str,body:Decision,authorization:str=Header("")):
         return vault.decide(bear(authorization),rid,body.approve)
@@ -86,7 +108,7 @@ def create_app(vault):
     @app.post("/owner/sessions/{sid}/revoke-meta_campaign")
     def revoke_meta_campaign(sid:str,authorization:str=Header("")):
         from .meta_campaign import revoke
-        revoke(vault,bear(authorization),sid);return {"status":"revoked"}
+        return revoke(vault,bear(authorization),sid)
     @app.post("/agent/meta_ads/summary")
     def meta_ads_summary(body:MetaRead,authorization:str=Header("")):
         from .meta_ads import read
@@ -94,7 +116,7 @@ def create_app(vault):
     @app.post("/owner/sessions/{sid}/revoke-meta_ads")
     def revoke_meta_ads(sid:str,authorization:str=Header("")):
         from .meta_ads import revoke
-        revoke(vault,bear(authorization),sid);return {"status":"revoked"}
+        return revoke(vault,bear(authorization),sid)
     @app.post("/agent/instagram/summary")
     def instagram_summary(body:MetaRead,authorization:str=Header("")):
         from .instagram import read
@@ -102,7 +124,7 @@ def create_app(vault):
     @app.post("/owner/sessions/{sid}/revoke-instagram")
     def revoke_instagram(sid:str,authorization:str=Header("")):
         from .instagram import revoke
-        revoke(vault,bear(authorization),sid);return {"status":"revoked"}
+        return revoke(vault,bear(authorization),sid)
     @app.post("/agent/meta/page")
     def meta_page(body:MetaRead,authorization:str=Header("")):
         from .meta import read
@@ -110,18 +132,18 @@ def create_app(vault):
     @app.post("/owner/sessions/{sid}/revoke-meta")
     def revoke_meta(sid:str,authorization:str=Header("")):
         from .meta import revoke
-        revoke(vault,bear(authorization),sid);return {"status":"revoked"}
+        return revoke(vault,bear(authorization),sid)
     @app.post("/agent/cloudflare/zone")
     def cloudflare_zone(body:CloudflareRead,authorization:str=Header("")):
         from .cloudflare import read
         return read(vault,bear(authorization),body.zone,body.request_id)
     @app.post("/owner/sessions/{sid}/revoke-github")
     def revoke_github(sid:str,authorization:str=Header("")):
-        vault.revoke_github_role(bear(authorization),sid);return {"status":"revoked"}
+        return vault.revoke_github_role(bear(authorization),sid)
     @app.post("/owner/sessions/{sid}/revoke-cloudflare")
     def revoke_cloudflare(sid:str,authorization:str=Header("")):
         from .cloudflare import revoke
-        revoke(vault,bear(authorization),sid);return {"status":"revoked"}
+        return revoke(vault,bear(authorization),sid)
     @app.post("/agent/proposals")
     def proposal(body:Proposal,authorization:str=Header("")):
         from .proposals import propose

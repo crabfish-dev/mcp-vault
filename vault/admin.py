@@ -27,11 +27,16 @@ def main():
     gg=subs.add_parser("grant-meta_ads");gg.add_argument("sid");gg.add_argument("ref");gg.add_argument("page");gg.add_argument("--ttl",type=int,default=300);gg.add_argument("--max-reads",type=int,default=5)
     imp=subs.add_parser("import-instagram");imp.add_argument("ref");imp.add_argument("file")
     gg=subs.add_parser("grant-instagram");gg.add_argument("sid");gg.add_argument("ref");gg.add_argument("page");gg.add_argument("--ttl",type=int,default=300);gg.add_argument("--max-reads",type=int,default=5)
+    subs.add_parser("stop")
     rt=subs.add_parser("retire-key");rt.add_argument("provider");rt.add_argument("ref")
     a=p.parse_args()
     try:
         v=Vault(a.directory,a.key_provider);o=getpass.getpass("Owner token: ")
-        if a.cmd=="import-key":
+        if a.cmd.startswith("import-"):v.require_provider_import()
+        if a.cmd=="stop":
+            if input("Type STOP to permanently stop new claims in this vault: ")!="STOP":return
+            print(v.stop(o))
+        elif a.cmd=="import-key":
             v.import_github_key(o,a.ref,private_read(a.file,32768));print("Encrypted import complete; key never displayed.")
         elif a.cmd=="stage-job":
             raw=private_read(a.file,600000);job=json.loads(raw);summary=describe(job)
@@ -73,8 +78,9 @@ def main():
             from .lifecycle import retire
             print("Retire exact local provider reference",a.provider,a.ref)
             if input("Type RETIRE to remove local key and stop associated roles: ")!="RETIRE":return
-            retire(v,o,a.provider,a.ref)
+            result=retire(v,o,a.provider,a.ref)
             print("Retired locally. Separately revoke provider credential.")
+            if not result["audit_recorded"]:print("AUDIT CAPACITY: safety action committed without audit entry; stop and inspect.")
         elif a.cmd=="import-meta":
             from .meta import import_token
             import_token(v,o,a.ref,private_read(a.file,4096).decode().strip())

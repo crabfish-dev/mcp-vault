@@ -1,6 +1,7 @@
 """Read-only Meta Ads campaign aggregate. No advertising writes."""
 import os,re,uuid
 import httpx
+from .bounds import bounded_request
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from .core import VaultError,identifier,now
 
@@ -13,7 +14,7 @@ def fetch_page(page,token,transport=None):
     account,campaign=page.split(":")
     try:
         with httpx.Client(base_url="https://graph.facebook.com",follow_redirects=False,trust_env=False,timeout=10,transport=transport) as client:
-            r=client.get("/v25.0/"+campaign+"/insights",params={"fields":"account_id,campaign_id,account_currency,spend,impressions,clicks","level":"campaign","date_preset":"last_7d","limit":"1"},headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
+            r=bounded_request(client,"GET","/v25.0/"+campaign+"/insights",params={"fields":"account_id,campaign_id,account_currency,spend,impressions,clicks","level":"campaign","date_preset":"last_7d","limit":"1"},headers={"Accept-Encoding":"identity","Authorization":"Bearer "+token,"Accept":"application/json"})
     except httpx.HTTPError:raise ProviderOffline() from None
     if r.status_code!=200:raise ProviderRejected()
     try:
@@ -33,6 +34,7 @@ def fetch_page(page,token,transport=None):
     return {"account_id":account,"campaign_id":campaign,"date_preset":"last_7d","currency":currency,"spend":spend,"impressions":impressions,"clicks":clicks}
 
 def import_token(v,owner,ref,token):
+    v.require_provider_import()
     ref=identifier(ref)
     if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9._~-]{20,4096}",token):raise VaultError("invalid_meta_campaign_token")
     nonce=os.urandom(12)
@@ -58,7 +60,8 @@ def revoke(v,owner,sid):
     sid=identifier(sid)
     with v.tx() as c:
         v.owner(c,owner);c.execute("update meta_campaign_role set revoked=1 where sid=?",(sid,))
-        v.audit(c,"owner","meta_campaign_role_revoked",detail=sid)
+        recorded=v.safety_audit(c,"meta_campaign_role_revoked",detail=sid)
+    return {"status":"revoked","audit_recorded":recorded}
 
 def read(v,credential,page,request_id=None):
     rid=identifier(request_id or uuid.uuid4().hex)

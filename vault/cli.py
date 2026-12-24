@@ -24,6 +24,6 @@ def main():
     elif a.cmd=="remote":
         from .remote import create_remote
         if a.host not in ("127.0.0.1","localhost") and not a.allowed_host:p.error("remote LAN requires explicit --allowed-host")
-        uvicorn.run(create_remote(v,a.allowed_host or None),host=a.host,port=a.port,ssl_certfile=a.tls_cert,ssl_keyfile=a.tls_key,access_log=False)
-    else:uvicorn.run(create_app(v),host=a.host,port=a.port,ssl_certfile=a.tls_cert,ssl_keyfile=a.tls_key,access_log=False)
+        uvicorn.run(create_remote(v,a.allowed_host or None),host=a.host,port=a.port,ssl_certfile=a.tls_cert,ssl_keyfile=a.tls_key,access_log=False,limit_concurrency=32,timeout_keep_alive=5)
+    else:uvicorn.run(create_app(v),host=a.host,port=a.port,ssl_certfile=a.tls_cert,ssl_keyfile=a.tls_key,access_log=False,limit_concurrency=32,timeout_keep_alive=5)
 if __name__=="__main__":main()

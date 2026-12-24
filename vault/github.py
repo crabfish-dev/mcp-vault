@@ -2,6 +2,7 @@
 import re, time, json, base64
 from datetime import datetime, timezone
 import httpx
+from .bounds import bounded_request
 import jwt
 from urllib.parse import quote
 
@@ -45,7 +46,7 @@ def publish(job,private_key,transport=None):
     api="https://api.github.com"
     with httpx.Client(base_url=api,transport=transport,follow_redirects=False,trust_env=False,timeout=15) as c:
         def call(method,path,credential,payload=None,expected=(200,201)):
-            r=c.request(method,path,headers={"Authorization":"Bearer "+credential,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},json=payload)
+            r=bounded_request(c,method,path,headers={"Accept-Encoding":"identity","Authorization":"Bearer "+credential,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},json=payload)
             if r.status_code not in expected:raise ValueError("github_rejected")
             return r.json() if r.content else {}
         perms={"contents":"write"}

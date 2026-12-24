@@ -23,5 +23,5 @@ def retire(v,owner,provider,ref):
                     c.execute("delete from grant_rule where ref=? and operation='github.publish'",(row["ref"],))
         else:c.execute("update "+provider+"_role set revoked=1 where ref=?",(ref,))
         c.execute("delete from "+table+" where ref=?",(ref,))
-        v.audit(c,"owner","credential_retired",detail=provider+":"+ref)
-    return {"status":"retired_locally","provider":provider,"ref":ref,"provider_revocation_confirmed":False}
+        recorded=v.safety_audit(c,"credential_retired",detail=provider+":"+ref)
+    return {"status":"retired_locally","provider":provider,"ref":ref,"provider_revocation_confirmed":False,"audit_recorded":recorded}

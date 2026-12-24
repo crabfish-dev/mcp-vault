@@ -53,6 +53,20 @@ class Envelope(BaseModel):
 
 def create_relay(box):
     app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+    from .bounds import bounded_body,RequestBudget
+    ingress=RequestBudget()
+    from starlette.responses import JSONResponse
+    app.add_middleware(bounded_body,limit=MAX+1024)
+    @app.middleware("http")
+    async def authenticate(req,call_next):
+        if not ingress.allow():return JSONResponse({"error":"rate_limit"},429)
+        pieces=req.url.path.strip("/").split("/")
+        if len(pieces)>=3 and pieces[0]=="pairs":
+            role="device" if pieces[2]=="pending" or (pieces[2]=="responses" and req.method=="POST") else "client"
+            try:
+                with box.tx() as c:box.auth(c,pieces[1],req.headers.get("authorization",""),role)
+            except HTTPException:return JSONResponse({"error":"unauthorized"},401)
+        return await call_next(req)
     def valid(pair,rid,e=None):
         if not ID.fullmatch(pair) or not ID.fullmatch(rid):raise HTTPException(400,"invalid id")
         if e and (not int(time.time())<e.expires<=int(time.time())+300 or not 1<=len(e.data)<=MAX):raise HTTPException(400,"invalid envelope")
@@ -63,7 +77,9 @@ def create_relay(box):
             box.auth(c,pair,authorization,"client")
             row=c.execute("select * from boxes where pair=? and id=?",(pair,rid)).fetchone()
             if row and (row["request"]!=e.data or row["expires"]!=e.expires):raise HTTPException(409,"duplicate mismatch")
-            if not row:c.execute("insert into boxes values(?,?,?,?,null)",(pair,rid,e.expires,e.data))
+            if not row:
+                if c.execute("select count(*) from boxes").fetchone()[0]>=10000:raise HTTPException(503,"mailbox capacity")
+                c.execute("insert into boxes values(?,?,?,?,null)",(pair,rid,e.expires,e.data))
         return {"accepted":True}
     @app.get("/pairs/{pair}/pending")
     def pending(pair:str,authorization:str=Header("")):

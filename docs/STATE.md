@@ -37,3 +37,8 @@ python -m unittest discover -s tests -v
 python -m vault.demo
 ```
 Use a fresh synthetic state directory for tests and the setup documented in README; avoid existing vault databases and listeners.
+
+## Remediation checkpoint — 2026-12-24 UTC
+Separate review completed: NO-GO, see INDEPENDENT-REVIEW-RESULTS.md. Author remediation on main adds import rejection in default dev-file mode, explicit persistent owner STOP (new claims denied even after restart), per-claim key-provider availability comparison, ancestor and SQLite sidecar checks, authenticated REST/MCP/relay pre-parse checks and bounded bodies, rate/concurrency/audit/mailbox ceilings, and fixed direct dependency floors. Synthetic tests only. No provider enrollment, Mac ACL proof, external audit anchor, or in-flight cancellation. Fresh state only; never restore a pre-revocation database. Independent retest and exact installed dependency advisory scan still gate real credentials.
+Isolated Linux dependency validation: 47 tests passed (14.803 s), standalone synthetic demo passed, pip check clean; MCP 1.30.0 and FastAPI 0.168.4. pip-audit reported zero known vulnerabilities among 65 scanned dependency entries; unpublished project itself skipped. Linux runtime version constraints recorded. Retest actual Mac dependency graph separately.
+Follow-up review fixes: 50/50 pinned Linux tests, including three adversarial regression cases. Owner emergency controls reserve separate authenticated capacity; capped audit records a persistent safety gap and commits revocation/retirement/STOP. Invalid bearer never invokes Keychain. Independent retest required.

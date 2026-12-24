@@ -4,6 +4,8 @@ from pathlib import Path
 from contextlib import contextmanager
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+AUDIT_LIMIT=100000
+
 class VaultError(Exception):
     def __init__(self, code, status=400):
         self.code, self.status = code, status
@@ -26,7 +28,11 @@ class Vault:
         from .keys import select
         from .executor import LocalExecutor
         self.executor=executor
-        self.directory = Path(directory)
+        self._test_provider_imports = executor is not None and getattr(executor,"allow_provider",False)
+        self.directory = Path(directory).absolute()
+        self._check_ancestry(self.directory.parent)
+        if self.directory.is_symlink():raise RuntimeError("vault directory cannot be a symlink")
+        self.directory = self.directory.resolve()
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         info=self.directory.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode & 0o077:
@@ -35,12 +41,61 @@ class Vault:
         self.key_path=self.directory/"master.key"
         provider=select(key_provider) if isinstance(key_provider,str) else key_provider
         self.key_provider=provider.name
+        self._provider=provider
         self.executor=self.executor or LocalExecutor(allow_provider=provider.name!="dev-file")
         fd=os.open(self.directory/".init.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,"rb+") as lock:
+            self._check_private_stat(os.fstat(lock.fileno()))
             fcntl.flock(lock,fcntl.LOCK_EX)
             self._initialize(provider)
+    @staticmethod
+    def _check_ancestry(path):
+        # Canonical system aliases (e.g. /var on macOS) are permitted only
+        # when their parent chain and resolved target are trusted.
+        for ancestor in reversed((path,*path.parents)):
+            if not ancestor.exists():continue
+            info=ancestor.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                if info.st_uid!=0:raise RuntimeError("untrusted vault ancestor link")
+                Vault._check_ancestry(ancestor.resolve())
+                continue
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0,os.getuid()):
+                raise RuntimeError("untrusted vault ancestor")
+            if info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX:
+                raise RuntimeError("writable vault ancestor")
+    @staticmethod
+    def _check_private_stat(info):
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077 or info.st_nlink!=1:
+            raise RuntimeError("vault state must be owner-private regular file")
+    def _check_state(self):
+        self._check_ancestry(self.directory.parent)
+        info=self.directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077:
+            raise RuntimeError("vault directory must be owner-private (0700)")
+        for suffix in ("","-journal","-wal","-shm"):
+            path=Path(str(self.db)+suffix)
+            if path.exists() or path.is_symlink():self._check_private_stat(path.lstat())
+    def require_provider_import(self):
+        if self.key_provider=="dev-file" and not self._test_provider_imports:
+            raise VaultError("dev_file_provider_import_denied",403)
+    def stop(self,owner):
+        # Irreversible for this database; new work requires fresh state.
+        with self.tx() as c:
+            self.owner(c,owner)
+            c.execute("insert or ignore into meta values('broker_stopped','1')")
+            c.execute("update session set revoked=1")
+            recorded=self.safety_audit(c,"broker_stopped")
+        return {"status":"stopped","in_flight_may_continue":True,"audit_recorded":recorded}
+    def _claim_guard(self,c):
+        if c.execute("select 1 from meta where name='broker_stopped'").fetchone():
+            raise VaultError("broker_stopped",403)
+        if self.key_provider!="dev-file":
+            try:
+                actual=self._provider.load(self.directory,True)
+                if not hmac.compare_digest(actual,self.key):raise ValueError()
+            except Exception:raise VaultError("key_unavailable",403) from None
     def _initialize(self,provider):
+        self._check_state()
         existing=self.db.exists() or self.db.is_symlink()
         if existing:
             info=self.db.lstat()
@@ -104,6 +159,7 @@ class Vault:
             c.execute("insert or ignore into meta(name,value) values('key_check',?)",(check,))
     @contextmanager
     def tx(self):
+        self._check_state()
         c = sqlite3.connect(self.db, isolation_level=None, timeout=15)
         c.row_factory = sqlite3.Row
         try:
@@ -125,15 +181,24 @@ class Vault:
         row = c.execute("select value from meta where name='owner_hash'").fetchone()
         if not row or not hmac.compare_digest(row[0],digest(credential)): raise VaultError("unauthorized",401)
     def audit(self,c,actor,event,request_id="",detail=""):
+        if c.execute("select coalesce(max(seq),0) from audit").fetchone()[0]>=AUDIT_LIMIT:raise VaultError("audit_capacity",503)
         prev=c.execute("select mac from audit order by seq desc limit 1").fetchone()
         previous=prev[0] if prev else ""
         stamp=now()
         payload=json.dumps([stamp,actor,event,request_id,detail,previous],separators=(",",":"))
         mac=hmac.new(self.key,b"audit-v1:"+payload.encode(),hashlib.sha256).hexdigest()
         c.execute("insert into audit(timestamp,actor,event,request_id,detail,previous,mac) values(?,?,?,?,?,?,?)",(stamp,actor,event,request_id,detail,previous,mac))
+    def safety_audit(self,c,event,detail=""):
+        """Safety actions commit even at capacity. Persistent alert is not an audit entry."""
+        try:self.audit(c,"owner",event,detail=detail);return True
+        except VaultError as exc:
+            if exc.code!="audit_capacity":raise
+            c.execute("insert or ignore into meta values('audit_safety_gap','1')")
+            return False
     def verify_audit(self,owner):
         with self.tx() as c:
             self.owner(c,owner); prev=""; expected=1
+            if c.execute("select 1 from meta where name='audit_safety_gap'").fetchone():return False
             for row in c.execute("select * from audit order by seq"):
                 payload=json.dumps([row["timestamp"],row["actor"],row["event"],row["request_id"],row["detail"],row["previous"]],separators=(",",":"))
                 mac=hmac.new(self.key,b"audit-v1:"+payload.encode(),hashlib.sha256).hexdigest()
@@ -150,6 +215,7 @@ class Vault:
             c.execute("insert into secret values(?,?,?)",(ref,nonce,AESGCM(self.key).encrypt(nonce,value.encode(),("secret-v1:"+ref).encode())))
             self.audit(c,"owner","secret_created",detail=ref)
     def import_github_key(self,owner,ref,pem):
+        self.require_provider_import()
         from cryptography.hazmat.primitives.serialization import load_pem_private_key
         from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
         ref=identifier(ref)
@@ -192,6 +258,7 @@ class Vault:
         value=token(); sid=uuid.uuid4().hex
         with self.tx() as c:
             self.owner(c,owner)
+            self._claim_guard(c)
             if not c.execute("select 1 from agent where id=? and revoked=0",(agent,)).fetchone(): raise VaultError("agent_missing",404)
             c.execute("insert into session values(?,?,?,?,?,0)",(sid,agent,context,digest(value),now()+ttl))
             c.execute("insert into session_purpose values(?,?)",(sid,purpose))
@@ -200,6 +267,7 @@ class Vault:
     def session(self,c,credential):
         row=c.execute("select s.* from session s join agent a on a.id=s.agent where s.token_hash=? and s.revoked=0 and a.revoked=0 and s.expires>?",(digest(credential),now())).fetchone()
         if not row: raise VaultError("unauthorized",401)
+        self._claim_guard(c)
         return row
     def allow(self,owner,sid,ref,operation):
         sid=identifier(sid); ref=identifier(ref)
@@ -221,13 +289,15 @@ class Vault:
         with self.tx() as c:
             self.owner(c,owner); c.execute("update session set revoked=1 where id=?",(sid,))
             c.execute("update request set status='revoked' where session=? and status in ('pending','approved')",(sid,))
-            self.audit(c,"owner","session_revoked",detail=sid)
+            recorded=self.safety_audit(c,"session_revoked",detail=sid)
+        return {"status":"revoked","audit_recorded":recorded}
     def revoke_github_role(self,owner,sid):
         sid=identifier(sid)
         with self.tx() as c:
             self.owner(c,owner);c.execute("insert or ignore into github_role_revoked values(?)",(sid,))
             c.execute("update request set status='revoked' where session=? and operation='github.publish' and status in ('pending','approved')",(sid,))
-            self.audit(c,"owner","github_role_revoked",detail=sid)
+            recorded=self.safety_audit(c,"github_role_revoked",detail=sid)
+        return {"status":"revoked","audit_recorded":recorded}
     def purpose_allows(self,c,sid,operation):
         row=c.execute("select purpose from session_purpose where id=?",(sid,)).fetchone()
         return operation==(row[0] if row else "demo.verify") and not (operation=="github.publish" and (c.execute("select 1 from github_role_revoked where sid=?",(sid,)).fetchone() or c.execute("select 1 from github_role_expiry where sid=? and expires<=?",(sid,now())).fetchone()))
@@ -306,4 +376,4 @@ class Vault:
         with self.tx() as c:
             self.owner(c,owner)
             def rows(q): return [dict(r) for r in c.execute(q)]
-            return {"refs":[r["ref"] for r in rows("select ref from secret")],"agents":rows("select id,revoked from agent"),"sessions":rows("select id,agent,context,expires,revoked from session"),"requests":rows("select request.*,session.context from request join session on request.session=session.id order by created desc"),"github_jobs":[{"ref":r["ref"],"description":json.loads(r["description"])} for r in rows("select * from github_job")],"meta_campaign_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_campaign_role"),"meta_ads_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_ads_role"),"instagram_roles":rows("select sid,page,expires,max_reads,used,revoked from instagram_role"),"meta_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_role"),"cloudflare_roles":rows("select sid,zone,expires,max_reads,used,revoked from cloudflare_role"),"github_roles":rows("select s.id as sid,e.expires,p.used,json_extract(p.policy,'$.max_changes') as max_changes,json_extract(p.policy,'$.auto') as auto from session s join developer_policy p on s.id=p.sid left join github_role_expiry e on e.sid=s.id"),"github_role_revoked":rows("select sid from github_role_revoked"),"audit":rows("select seq,timestamp,actor,event,request_id,detail from audit order by seq desc limit 100")}
+            return {"audit_safety_gap":bool(c.execute("select 1 from meta where name='audit_safety_gap'").fetchone()),"refs":[r["ref"] for r in rows("select ref from secret")],"agents":rows("select id,revoked from agent"),"sessions":rows("select id,agent,context,expires,revoked from session"),"requests":rows("select request.*,session.context from request join session on request.session=session.id order by created desc"),"github_jobs":[{"ref":r["ref"],"description":json.loads(r["description"])} for r in rows("select * from github_job")],"meta_campaign_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_campaign_role"),"meta_ads_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_ads_role"),"instagram_roles":rows("select sid,page,expires,max_reads,used,revoked from instagram_role"),"meta_roles":rows("select sid,page,expires,max_reads,used,revoked from meta_role"),"cloudflare_roles":rows("select sid,zone,expires,max_reads,used,revoked from cloudflare_role"),"github_roles":rows("select s.id as sid,e.expires,p.used,json_extract(p.policy,'$.max_changes') as max_changes,json_extract(p.policy,'$.auto') as auto from session s join developer_policy p on s.id=p.sid left join github_role_expiry e on e.sid=s.id"),"github_role_revoked":rows("select sid from github_role_revoked"),"audit":rows("select seq,timestamp,actor,event,request_id,detail from audit order by seq desc limit 100")}
