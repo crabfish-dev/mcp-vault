@@ -1,6 +1,6 @@
 # Independent v0.9 local-executor acceptance review
 
-Status: **separate AI-agent review completed; NO-GO pending remediation**. See [review findings](INDEPENDENT-REVIEW-RESULTS.md). Not a professional audit or approval.
+Status: **separate AI-agent review completed; remediation and synthetic isolation tests passed; real credentials NO-GO pending production identity/ACL gate**. See [review findings](INDEPENDENT-REVIEW-RESULTS.md). Not a professional audit or approval.
 
 ## Review target and evidence
 
