@@ -2,6 +2,10 @@
 
 Append at meaningful checkpoints. Source commits are linked where known; old entries are retained. This is a technical history, not a place for secrets, raw logs or private context.
 
+## 2026-12-24 15:01 — native Keychain acceptance
+- Separate reviewer verified 52/52 tests on published bc5af350, explicit disposable native Keychain lock/restart/STOP, all credential imports denied, and no changes to default/search-list. Linux 52/52. No provider credentials or network calls. Production-capable backend and separate identity/ACL remain open.
+- Earlier remediation 741685b: 50/50 on Mac/Linux; independent focused retests pass; emergency stop remains available under rate/audit exhaustion. See review results.
+
 ## 2026-12-24 14:00 — live test preparation
 - Existing provider CLI confirmed owner-selected active zone is active/not paused as a comparison baseline; no DNS changes or token enrollment. This is not a disposable zone or a Vault-mediated read.
 - Added independent review packet with exact revision, observed runtime inventory, scope, required evidence and sign-off gate. Real credentials remain blocked until review.
