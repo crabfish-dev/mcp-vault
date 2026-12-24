@@ -21,8 +21,9 @@ def fetch_zone(zone,token,transport=None):
         if data["success"] is not True or data["result"]["id"]!=zone:raise ValueError()
         status=data["result"]["status"]
         if status not in STATUS:raise ValueError()
-        paused=data["result"]["paused"]
-        if type(paused) is not bool:raise ValueError()
+        paused=data["result"].get("paused")
+        if "paused" in data["result"] and type(paused) is not bool:raise ValueError()
+        # Omitted field is unknown, never infer that proxying is enabled.
     except Exception:raise ProviderRejected() from None
     # Return only deterministic validated fields, never arbitrary provider strings.
     return {"zone_id":zone,"status":status,"paused":paused}

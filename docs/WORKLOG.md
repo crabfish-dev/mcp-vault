@@ -2,6 +2,11 @@
 
 Append at meaningful checkpoints. Source commits are linked where known; old entries are retained. This is a technical history, not a place for secrets, raw logs or private context.
 
+## 2026-12-24 10:23 — Cloudflare acceptance preparation
+- 42 tests pass on Linux; real stdio MCP and loopback HTTP with a mocked Cloudflare upstream. Read/incorrect-zone denial, service stop with independent demo still available, full session revoke and audit verified.
+- Handle documented optional paused field without inferring a boolean; add schema fixtures. No nameserver changes, real provider credentials or live provider requests.
+- Internal source review of Cloudflare connector, local API, SDK, Keychain and execution boundaries performed; not independent certification. See [live acceptance checklist](LIVE-ACCEPTANCE.md). Mac must sync and rerun.
+
 ## 2026-12-24 09:41 — Repo-native handoff
 - Added AGENTS.md, STATE.md, this worklog and the initial architecture decision. No runtime code changed.
 - Next: independent review and disposable live-provider acceptance.

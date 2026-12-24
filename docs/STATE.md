@@ -1,8 +1,8 @@
 # Current development checkpoint
 
-Updated: 2026-12-24 09:41 UTC  
+Updated: 2026-12-24 10:23 UTC  
 Verified code: [v0.9 source commit](https://github.com/crabfish-dev/mcp-vault/commit/b31b149f5fa1813fcf753b402bccf1c19249887c)  
-Development branch: main. This checkpoint is documentation-only; check Git HEAD for newer changes.
+Development branch: main. The current acceptance patch follows the verified v0.9 baseline; inspect Git HEAD for its exact commit.
 
 ## Goal
 One provider-neutral MCP service that lets an authorized agent act under scoped, expiring roles without handing the agent raw credentials. Local edition first; independently reviewed real-provider proof before hosted confidential execution.
@@ -13,9 +13,12 @@ One provider-neutral MCP service that lets an authorized agent act under scoped,
 - On actual macOS Keychain, a temporary synthetic vault stored its key, executed an approval-gated fixture, denied replay, retained an authentic audit across a separate-process restart, and refused startup after its own disposable key was deleted; no master.key fallback or cleartext fixture in the database. The temporary item/state were cleaned up. Keychain ACL denial/lock behavior and running-process key lifetime are **not** fully tested.
 - Legacy v0.3 demo processes retired; no claim that the v0.9 ChatGPT tunnel is connected.
 
+- Follow-up acceptance: 42 tests passed on the Linux development host. Actual stdio MCP client and loopback HTTP broker used a mocked Cloudflare upstream. One allowed pending-zone read succeeded, wrong-zone and post-stop reads failed, synthetic role still worked, and full session revocation stopped all subsequent calls. No real upstream token or provider call; Mac test of this patch pending.
+- Optional Cloudflare `paused` omission now returns `null` (unknown); explicit malformed values fail closed. No default to false.
+
 ## Next acceptance milestones
-1. Independent review of the code and credential handling against SECURITY-REVIEW.md; reproduce the current local MCP transport using synthetic state, including two-role revocation and separate session revoke.
-2. Cloudflare: add pending-zone and omitted-paused response fixtures; after review, enroll short-lived Zone Read for exactly one disposable zone. Compare actual status with dashboard; stop the role and verify the next read is denied and the other role still works. Revoke test token separately. Pending zones do not require nameserver changes.
+1. Independent review of the code and credential handling against SECURITY-REVIEW.md; repeat the Linux-tested local MCP transport acceptance on macOS; independent reviewer still needed.
+2. Cloudflare: pending-zone and omitted-paused response fixtures now pass; after review, enroll short-lived Zone Read for exactly one disposable zone. Compare actual status with dashboard; stop the role and verify the next read is denied and the other role still works. Revoke test token separately. Pending zones do not require nameserver changes.
 3. GitHub: temporary app/key procedure and disposable initialized repo; create one harmless new branch/commit, confirm head, reject replay, revoke credentials. No default-branch change. App signing keys require explicit deletion; installation tokens expire separately.
 4. Meta/Instagram: scoped test assets, Page and professional-account follower reads, historical Ads metrics matched to Ads Manager; distinguish no report rows from zeros or failure. No ad spend or live publishing.
 5. X: design and implement read-only fixed-scope connector; verify current API access and charges before calling. Not implemented in v0.9.

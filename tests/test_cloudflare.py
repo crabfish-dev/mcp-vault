@@ -81,3 +81,12 @@ class CloudflareTests(unittest.TestCase):
         self.assertNotIn(TOKEN,json.dumps(self.v.overview(self.o)))
         self.assertNotIn(TOKEN.encode(),Path(self.v.db).read_bytes())
         self.assertEqual(len(self.calls),3)
+
+    def test_pending_zone_and_optional_paused(self):
+        def result(fields):
+            return fetch_zone(Z,TOKEN,httpx.MockTransport(lambda req:httpx.Response(200,json={"success":True,"result":{"id":Z,"status":"pending",**fields}})))
+        self.assertEqual(result({"paused":False}),{"zone_id":Z,"status":"pending","paused":False})
+        self.assertEqual(result({}),{"zone_id":Z,"status":"pending","paused":None})
+        for malformed in (None,"false",0,[]):
+            with self.assertRaises(ProviderRejected):result({"paused":malformed})
+        with self.assertRaises(ProviderRejected):result({"paused":False,"status":"invalid"})
