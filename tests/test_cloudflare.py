@@ -1,3 +1,4 @@
+from vault.executor import LocalExecutor
 import unittest,tempfile,json,time
 from pathlib import Path
 from unittest.mock import patch
@@ -12,7 +13,7 @@ from vault.remote import create_remote
 A="a"*40; Z="1"*32; TOKEN="SYNTHETIC_READ_TOKEN_NOT_REAL"
 class CloudflareTests(unittest.TestCase):
     def setUp(self):
-        self.d=tempfile.TemporaryDirectory();self.v=Vault(self.d.name);self.o=self.v.bootstrap()
+        self.d=tempfile.TemporaryDirectory();self.v=Vault(self.d.name,key_provider="dev-file",executor=LocalExecutor());self.o=self.v.bootstrap()
         self.v.import_github_key(self.o,"key",rsa.generate_private_key(public_exponent=65537,key_size=2048).private_bytes(Encoding.PEM,PrivateFormat.PKCS8,NoEncryption()))
         import_token(self.v,self.o,"cf",TOKEN)
         self.v.register(self.o,"agent")

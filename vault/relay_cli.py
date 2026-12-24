@@ -25,7 +25,7 @@ def main():
             q.add_argument("--tls-cert");q.add_argument("--tls-key")
     for name in ("device","mcp"):
         q=s.add_parser(name);q.add_argument("--config",required=True);q.add_argument("--url",required=True)
-        if name=="device":q.add_argument("--vault",required=True);q.add_argument("--session-config",required=True)
+        if name=="device":q.add_argument("--vault",required=True);q.add_argument("--session-config",required=True);q.add_argument("--key-provider",choices=["macos-keychain","dev-file"],default="macos-keychain")
     a=p.parse_args()
     if a.cmd=="pair":
         k=generate_pair();common={x:k[x] for x in ("pair","request_key","response_key")}
@@ -39,7 +39,7 @@ def main():
         if a.host not in ("127.0.0.1","localhost") and not(a.tls_cert and a.tls_key):p.error("TLS required")
         uvicorn.run(create_relay(Mailbox(a.db)),host=a.host,port=a.port,ssl_certfile=a.tls_cert,ssl_keyfile=a.tls_key,access_log=False)
     elif a.cmd=="device":
-        dev=Device(a.url,**read_private(a.config),vault=Vault(a.vault),session_token=read_private(a.session_config)["session_token"])
+        dev=Device(a.url,**read_private(a.config),vault=Vault(a.vault,a.key_provider),session_token=read_private(a.session_config)["session_token"])
         while True:
             try:dev.poll()
             except Exception:pass # transient network issue, no action retry beyond durable receipts

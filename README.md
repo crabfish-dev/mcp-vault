@@ -1,4 +1,4 @@
-# MCP Vault · 0.8.0
+# MCP Vault · 0.9.0
 
 An experimental, local-first credential **use** broker, not a password manager.
 A model sees opaque references and authorized results, not the stored plaintext.
@@ -13,8 +13,10 @@ Python 3.11+; install from the local source checkout, not an assumed published P
 python -m venv .venv
 source .venv/bin/activate
 pip install -e .
-mcp-vault init
-mcp-vault serve
+python -m vault.demo
+# Synthetic UI only (explicitly use a fresh demo directory)
+mcp-vault --key-provider dev-file --directory ./demo-state init
+mcp-vault --key-provider dev-file --directory ./demo-state serve
 ```
 
 Open http://127.0.0.1:8765 on the same machine. Enter the one-time owner token privately.
@@ -593,7 +595,7 @@ capabilities, readonly app filesystem in compose.private.yaml. It binds owner
 listener only to host loopback; no public ports, secrets or external resources
 configured. Linux host-network template only. Do not run on an untrusted host.
 Build with `docker compose -f compose.private.yaml build`. Initialize privately
-using `docker compose -f compose.private.yaml run --rm vault --directory /state init`;
+using `docker compose -f compose.private.yaml run --rm vault --directory /state --key-provider dev-file init`;
 then `docker compose -f compose.private.yaml up -d`. Check volume UID/permissions
 and local listener before using. Owner token displayed only at private init.
 For always-online work separately configure trusted paired device worker on
@@ -625,3 +627,78 @@ Run `python -m unittest discover -s tests -v`: 36 tests in this source run,
 including account/campaign aggregate, malformed/redirect/paged responses,
 Instagram output sanitization, retire/replace isolation, local draft with
 zero network calls, and prior actual MCP/relay tests.
+
+## v0.9: local-first hardened key provider, explicit deployment boundary
+
+Start with a source checkout and Python 3.11+ virtual environment; after
+installing the local package, run **mcp-vault-demo** (or python -m vault.demo).
+It creates isolated temporary synthetic state, exercises actual HTTP request,
+preapproval rejection, owner approval, execution, replay rejection and audit
+verification, then removes temporary state. No credentials or network providers
+are used. No browser or server needs to remain running.
+
+On macOS, install the optional explicit Keychain dependency from source:
+```sh
+python -m venv .venv
+source .venv/bin/activate
+pip install -e '.[macos]'
+mcp-vault --directory ~/.mcp-vault-v09 init
+mcp-vault --directory ~/.mcp-vault-v09 serve
+```
+Use a **new directory**; do not copy the demo or earlier master.key. Default
+master provider is macos-keychain. The app explicitly instantiates Python
+keyring.backends.macOS.Keyring, not automatic backend detection. It stores
+one random AES-256 master key in Keychain, keyed by the canonical vault path.
+No key is written into command arguments or printed. A persisted HMAC key
+check and provider identity must match on every startup; denied, missing,
+wrong or changed backend refuses startup. No file fallback. A lock coordinates
+initialization; database and legacy key permissions checked. Directory move,
+copy or restore needs separate key recovery design, not an automatic migration.
+Actual Keychain execution and ACL/unlock behavior need a macOS-specific
+acceptance test; Linux suite uses an injectable synthetic backend.
+
+Open owner UI loopback in trusted private browser, enter owner token privately,
+register agent, create expiring session; session token is hidden until explicit
+reveal. Import real provider keys only after independent security gates,
+using trusted terminal commands with same --directory (and default Keychain).
+Role grants can be made in owner UI: provider, session ID, imported opaque
+key reference, exact resource ID, TTL and read budget, confirm. Existing
+GitHub developer policy remains private-terminal only. No token import through
+owner UI for providers. Read-role changes still require the privileged owner
+bearer; agent session token rejected.
+
+Dev-file is explicitly selected only for synthetic work, including the
+Linux container template and legacy demo upgrade. Runtime default local
+executor refuses actual provider operations with this provider. Tests inject
+mock executor/transport explicitly. It is not an acceptable real-token store.
+Legacy dev-file databases authenticate the first audit entry before provider
+binding; old state and receipts remain limited and backup/rollback not solved.
+Do not migrate existing real credentials by copying master files; revoke
+old provider credentials/roles, start fresh Keychain vault, import replacements
+after review. Secure physical erasure, key rotation and automatic migrations
+are not implemented.
+
+Cloud-ready means a fixed local execution interface now routes provider methods
+through LocalExecutor, injectable for tests or future design. There is **no**
+remote confidential-computing/attested executor, TEE, enclave, HSM, remote
+key release, cloud key provider or live always-online host. Keychain is OS
+credential storage, not a secure enclave; symmetric key and decrypted provider
+credentials exist in normal process memory during operation. Python keyring
+docs warn that another script using the same Python identity may access the
+stored Keychain entry; review Keychain Access ACLs, trusted user/process
+separation, and deny behavior before any real key. Owner bearer is not MFA
+or biometric authentication. A phone owner UI is responsive web, not a native
+app or verified device integration. No public endpoint.
+
+Disposable-provider onboarding remains exactly the security review checklist:
+new private GitHub repo and separately scoped app, read-only test zone,
+Meta test Page/Ads and Instagram assets, one approved role at a time;
+first synthetic demo, then actual Keychain restart/deny/missing-key and
+role/revocation verification, then independent review before real credentials.
+No provider setup or Mac changes in this release.
+
+Source for macOS keyring backend:
+https://keyring.readthedocs.io/en/stable/
+40 tests passed in author Linux run, including mocked Keychain, dev-file
+network denial and synthetic first-run. No independent audit or production
+readiness claim.

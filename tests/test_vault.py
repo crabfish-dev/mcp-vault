@@ -1,3 +1,4 @@
+from vault.executor import LocalExecutor
 import tempfile, unittest, sqlite3, time
 from pathlib import Path
 from fastapi.testclient import TestClient
@@ -7,7 +8,7 @@ from vault.api import create_app
 class BrokerTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
-        self.v=Vault(self.tmp.name)
+        self.v=Vault(self.tmp.name,key_provider="dev-file",executor=LocalExecutor())
         self.owner=self.v.bootstrap()
         self.v.put(self.owner,"sample","UNIQUE_FAKE_SECRET_82726")
         self.v.register(self.owner,"agent-one")

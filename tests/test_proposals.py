@@ -1,3 +1,4 @@
+from vault.executor import LocalExecutor
 import unittest,tempfile,json,time
 from unittest.mock import patch
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -9,7 +10,7 @@ from starlette.testclient import TestClient
 A="a"*40; B="b"*40
 class ProposalTests(unittest.TestCase):
     def setUp(self):
-        self.d=tempfile.TemporaryDirectory();self.v=Vault(self.d.name);self.o=self.v.bootstrap()
+        self.d=tempfile.TemporaryDirectory();self.v=Vault(self.d.name,key_provider="dev-file",executor=LocalExecutor());self.o=self.v.bootstrap()
         pem=rsa.generate_private_key(public_exponent=65537,key_size=2048).private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption())
         self.v.import_github_key(self.o,"test-key",pem)
         self.v.register(self.o,"developer")

@@ -11,6 +11,7 @@ def private_read(path,limit):
         return f.read(limit+1)
 def main():
     p=argparse.ArgumentParser();p.add_argument("--directory",default=str(Path.home()/".mcp-vault"))
+    p.add_argument("--key-provider",choices=["macos-keychain","dev-file"],default="macos-keychain")
     subs=p.add_subparsers(dest="cmd",required=True)
     k=subs.add_parser("import-key");k.add_argument("ref");k.add_argument("file")
     j=subs.add_parser("stage-job");j.add_argument("ref");j.add_argument("file")
@@ -29,7 +30,7 @@ def main():
     rt=subs.add_parser("retire-key");rt.add_argument("provider");rt.add_argument("ref")
     a=p.parse_args()
     try:
-        v=Vault(a.directory);o=getpass.getpass("Owner token: ")
+        v=Vault(a.directory,a.key_provider);o=getpass.getpass("Owner token: ")
         if a.cmd=="import-key":
             v.import_github_key(o,a.ref,private_read(a.file,32768));print("Encrypted import complete; key never displayed.")
         elif a.cmd=="stage-job":

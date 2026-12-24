@@ -75,7 +75,7 @@ def read(v,credential,zone,request_id=None):
     result=None
     try:
         token=AESGCM(v.key).decrypt(key["nonce"],key["ciphertext"],("cloudflare-token-v1:"+role["ref"]).encode()).decode()
-        result=fetch_zone(zone,token)
+        result=v.executor.zone(zone,token)
         outcome="succeeded"
     except ProviderOffline:outcome="offline"
     except Exception:outcome="failed"

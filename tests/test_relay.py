@@ -1,3 +1,4 @@
+from vault.executor import LocalExecutor
 import unittest,tempfile,time,threading,socket,os,json
 from pathlib import Path
 import uvicorn,httpx
@@ -19,7 +20,7 @@ class RelayTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.box=Mailbox(Path(self.temp.name,"relay.sqlite"))
         self.k=generate_pair();self.box.provision(**{k:self.k[k] for k in ("pair","client_token","device_token")})
-        self.v=Vault(Path(self.temp.name,"vault"));self.o=self.v.bootstrap();self.v.put(self.o,"demo","SYNTHETIC_SECRET")
+        self.v=Vault(Path(self.temp.name,"vault"),key_provider="dev-file",executor=LocalExecutor());self.o=self.v.bootstrap();self.v.put(self.o,"demo","SYNTHETIC_SECRET")
         self.v.register(self.o,"agent");self.s=self.v.open_session(self.o,"agent","context");self.v.allow(self.o,self.s["session_id"],"demo","demo.verify")
         self.setup_server();self.connect()
     def connect(self):

@@ -11,6 +11,7 @@ class Strict(BaseModel):
 class Secret(Strict): ref:str; value:str
 class Agent(Strict): agent:str
 class Session(Strict): agent:str; context:str; ttl:int=3600
+class ReadRole(Strict): provider:str;session_id:str;ref:str;resource_id:str;ttl:int=300;max_reads:int=5
 class Scope(Strict): session_id:str; ref:str; operation:str
 class Decision(Strict): approve:bool
 class Proposal(Strict): base_sha:str; files:dict[str,str]; message:str; request_id:str
@@ -52,6 +53,13 @@ def create_app(vault):
     @app.post("/owner/sessions")
     def session(body:Session,authorization:str=Header("")):
         return vault.open_session(bear(authorization),body.agent,body.context,body.ttl)
+    @app.post("/owner/read-roles")
+    def role(body:ReadRole,authorization:str=Header("")):
+        from . import cloudflare,meta,meta_ads,meta_campaign,instagram
+        grants={"cloudflare":cloudflare.grant,"meta":meta.grant,"meta_ads":meta_ads.grant,"meta_campaign":meta_campaign.grant,"instagram":instagram.grant}
+        if body.provider not in grants:raise VaultError("invalid_provider")
+        grants[body.provider](vault,bear(authorization),body.session_id,body.ref,body.resource_id,body.ttl,body.max_reads)
+        return {"status":"granted"}
     @app.post("/owner/scopes")
     def scope(body:Scope,authorization:str=Header("")):
         vault.allow(bear(authorization),body.session_id,body.ref,body.operation);return {"status":"allowed"}

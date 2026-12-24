@@ -5,6 +5,7 @@ from .api import create_app
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--directory",default=os.path.expanduser("~/.mcp-vault"))
+    p.add_argument("--key-provider",choices=["macos-keychain","dev-file"],default="macos-keychain")
     sub=p.add_subparsers(dest="cmd",required=True)
     sub.add_parser("init")
     serve=sub.add_parser("serve")
@@ -16,7 +17,7 @@ def main():
     a=p.parse_args()
     if a.cmd in ("serve","remote") and a.host not in ("127.0.0.1","localhost") and not(a.tls_cert and a.tls_key):
         p.error("LAN requires TLS certificate and key")
-    v=Vault(a.directory)
+    v=Vault(a.directory,a.key_provider)
     if a.cmd=="init":
         print("Store the one-time owner token securely; do not share it with agents.")
         print(v.bootstrap())

@@ -1,3 +1,4 @@
+from vault.executor import LocalExecutor
 import unittest,tempfile,json,time
 from pathlib import Path
 from unittest.mock import patch
@@ -13,7 +14,7 @@ from vault.remote import create_remote
 PAGE="123456789";TOKEN="SYNTHETIC_META_TOKEN_NOT_REAL";A="a"*40;Z="1"*32
 class MetaTests(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.v=Vault(self.tmp.name);self.o=self.v.bootstrap()
+        self.tmp=tempfile.TemporaryDirectory();self.v=Vault(self.tmp.name,key_provider="dev-file",executor=LocalExecutor());self.o=self.v.bootstrap()
         self.v.import_github_key(self.o,"key",rsa.generate_private_key(public_exponent=65537,key_size=2048).private_bytes(Encoding.PEM,PrivateFormat.PKCS8,NoEncryption()))
         import_token(self.v,self.o,"meta",TOKEN);cf_import(self.v,self.o,"cf","SYNTHETIC_CF_TOKEN_NOT_REAL")
         self.v.register(self.o,"agent");self.s=self.v.open_session(self.o,"agent","context",ttl=600,purpose="github.publish");self.t=self.s["session_token"]

@@ -1,5 +1,5 @@
 """Trusted local broker. No secret-read API is exposed."""
-import base64, hashlib, hmac, json, os, re, secrets, sqlite3, time, uuid
+import base64, hashlib, hmac, json, os, re, secrets, sqlite3, time, uuid, stat, fcntl
 from pathlib import Path
 from contextlib import contextmanager
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -10,7 +10,9 @@ class VaultError(Exception):
 
 def now(): return int(time.time())
 def token(): return secrets.token_urlsafe(32)
-def digest(value): return hashlib.sha256(value.encode()).hexdigest()
+def digest(value):
+    if not isinstance(value,str) or not 1<=len(value)<=256:raise VaultError("unauthorized",401)
+    return hashlib.sha256(value.encode()).hexdigest()
 def identifier(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}", value):
         raise VaultError("invalid_identifier")
@@ -20,22 +22,50 @@ def identifier(value):
 OPERATIONS = {"demo.verify": "local:synthetic-service", "github.publish": "https://api.github.com"}
 
 class Vault:
-    def __init__(self, directory):
+    def __init__(self, directory, key_provider="macos-keychain", executor=None):
+        from .keys import select
+        from .executor import LocalExecutor
+        self.executor=executor
         self.directory = Path(directory)
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if self.directory.stat().st_mode & 0o077:
-            raise RuntimeError("vault directory must be private (0700)")
-        self.db = self.directory / "vault.sqlite3"
-        self.key_path = self.directory / "master.key"
-        if not self.key_path.exists():
-            if self.db.exists(): raise RuntimeError("missing key: restore backup")
-            fd = os.open(self.key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "wb") as f: f.write(AESGCM.generate_key(bit_length=256))
-        if self.key_path.stat().st_mode & 0o077: raise RuntimeError("key must be private")
-        self.key = self.key_path.read_bytes()
-        if not self.db.exists():
-            fd = os.open(self.db, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            os.close(fd)
+        info=self.directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode & 0o077:
+            raise RuntimeError("vault directory must be owner-private (0700)")
+        self.db=self.directory/"vault.sqlite3"
+        self.key_path=self.directory/"master.key"
+        provider=select(key_provider) if isinstance(key_provider,str) else key_provider
+        self.key_provider=provider.name
+        self.executor=self.executor or LocalExecutor(allow_provider=provider.name!="dev-file")
+        fd=os.open(self.directory/".init.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"rb+") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            self._initialize(provider)
+    def _initialize(self,provider):
+        existing=self.db.exists() or self.db.is_symlink()
+        if existing:
+            info=self.db.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077 or info.st_nlink!=1:
+                raise RuntimeError("vault database must be owner-private regular file")
+        self.key=provider.load(self.directory,existing)
+        if not isinstance(self.key,bytes) or len(self.key)!=32:raise RuntimeError("invalid master key")
+        # Verify persisted provider and a key check before schema changes or any operation.
+        check=hmac.new(self.key,b"mcp-vault-master-check-v1",hashlib.sha256).hexdigest()
+        if existing:
+            with sqlite3.connect(self.db) as c:
+                try: rows=dict(c.execute("select name,value from meta where name in ('key_provider','key_check')"))
+                except sqlite3.Error:raise RuntimeError("unrecognized vault database") from None
+                if rows:
+                    if rows.get("key_provider")!=provider.name or not hmac.compare_digest(rows.get("key_check",""),check):raise RuntimeError("key provider or master key mismatch")
+                elif provider.name!="dev-file":raise RuntimeError("legacy database: create a fresh Keychain vault")
+                else:
+                    # Legacy dev vault must have authentic first audit entry before binding.
+                    first=c.execute("select timestamp,actor,event,request_id,detail,previous,mac from audit order by seq limit 1").fetchone()
+                    if first:
+                        payload=json.dumps(list(first[:6]),separators=(",",":"))
+                        mac=hmac.new(self.key,b"audit-v1:"+payload.encode(),hashlib.sha256).hexdigest()
+                        if not hmac.compare_digest(first[6],mac):raise RuntimeError("legacy master key mismatch")
+        else:
+            fd=os.open(self.db,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600);os.close(fd)
         with self.tx() as c:
             c.executescript("""
             create table if not exists meta(name text primary key, value text not null);
@@ -70,6 +100,8 @@ class Vault:
             create table if not exists request(id text primary key, agent text, session text, ref text, operation text, destination text, status text, expires integer, created integer);
             create table if not exists audit(seq integer primary key autoincrement, timestamp integer, actor text, event text, request_id text, detail text, previous text, mac text);
             """)
+            c.execute("insert or ignore into meta(name,value) values('key_provider',?)",(provider.name,))
+            c.execute("insert or ignore into meta(name,value) values('key_check',?)",(check,))
     @contextmanager
     def tx(self):
         c = sqlite3.connect(self.db, isolation_level=None, timeout=15)
@@ -252,7 +284,7 @@ class Vault:
                         key=c.execute("select * from github_key where ref=?",(job["key_ref"],)).fetchone()
                         if not key:raise ValueError()
                         pem=AESGCM(self.key).decrypt(key["nonce"],key["ciphertext"],("github-key-v1:"+job["key_ref"]).encode())
-                        result=publish(job,pem)
+                        result=self.executor.publish(job,pem)
                         del pem
                     else:result={"verified":True,"service":"synthetic-local"}
                     del plaintext

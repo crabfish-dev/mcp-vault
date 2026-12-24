@@ -1,3 +1,4 @@
+from vault.executor import LocalExecutor
 import asyncio, json, os, socket, subprocess, sys, tempfile, time, unittest
 import httpx
 from mcp import ClientSession, StdioServerParameters
@@ -7,13 +8,13 @@ from vault.core import Vault
 class MCPIntegration(unittest.TestCase):
     def test_stdio_through_http(self):
         with tempfile.TemporaryDirectory() as d:
-            v=Vault(d); o=v.bootstrap(); v.put(o,"fake-ref","FAKE_MCP_SECRET")
+            v=Vault(d,key_provider="dev-file",executor=LocalExecutor()); o=v.bootstrap(); v.put(o,"fake-ref","FAKE_MCP_SECRET")
             v.register(o,"demo-agent"); s=v.open_session(o,"demo-agent","test-conversation")
             v.allow(o,s["session_id"],"fake-ref","demo.verify")
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
             url=f"http://127.0.0.1:{port}"
-            proc=subprocess.Popen([sys.executable,"-m","vault.cli","--directory",d,"serve","--port",str(port)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            proc=subprocess.Popen([sys.executable,"-m","vault.cli","--directory",d,"--key-provider","dev-file","serve","--port",str(port)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             try:
                 for _ in range(100):
                     try:

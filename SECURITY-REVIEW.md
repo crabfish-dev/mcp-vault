@@ -118,3 +118,18 @@ Do not add provider mutations without exact budget/currency/asset authorization,
 approval/verification/stop and uncertain-write handling. Container template
 must be built and reviewed with private networking and secrets-handling tests;
 no independent audit or live deployment was performed.
+
+## v0.9 key and executor gate
+On actual macOS inspect Keychain backend/ACL, restart same vault, deny key
+access and verify process refuses startup, remove disposable key and verify
+no new key or fallback, confirm wrong directory/key/provider refuses. Inspect
+argv/logs and database for key absence. Test single trusted OS identity,
+same-Python-process risk and unlock behavior; no TEE or hardware guarantee.
+Local execution interface isolates method selection, not an adversarial
+same-user process. Cloud backend is design-ready interface only. Review
+filesystem ancestor/symlink permissions, backup/key recovery, concurrency and
+provider-claim races independently; ongoing socket, host firewall, owner
+token exposure and audit truncation risks remain. Dev-file CLI is synthetic
+only and disables provider calls. Browser owner read grants require explicit
+confirmation; verify scoped agent cannot grant role. No visual mobile or
+live Mac testing done by author.

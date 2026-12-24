@@ -80,7 +80,7 @@ def read(v,credential,page,request_id=None):
     result=None
     try:
         token=AESGCM(v.key).decrypt(key["nonce"],key["ciphertext"],("meta_campaign-token-v1:"+role["ref"]).encode()).decode()
-        result=fetch_page(page,token)
+        result=v.executor.campaign(page,token)
         outcome="succeeded"
     except ProviderOffline:outcome="offline"
     except Exception:outcome="failed"

@@ -3,7 +3,7 @@ services:
   vault:
     build: .
     network_mode: host
-    command: ["--directory","/state","serve","--host","127.0.0.1","--port","8765"]
+    command: ["--directory","/state","--key-provider","dev-file","serve","--host","127.0.0.1","--port","8765"]
     volumes:
       - vault_state:/state
     read_only: true

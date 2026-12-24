@@ -1,3 +1,4 @@
+from vault.executor import LocalExecutor
 import unittest, tempfile, json
 from datetime import datetime, timezone, timedelta
 from unittest.mock import patch
@@ -53,7 +54,7 @@ class GitHubTests(unittest.TestCase):
             with self.assertRaises(ValueError):validate({**self.job,**overrides})
     def test_broker(self):
         with tempfile.TemporaryDirectory() as d:
-            v=Vault(d); o=v.bootstrap();v.import_github_key(o,"app-key",self.pem);v.put_github_job(o,"job",self.job)
+            v=Vault(d,key_provider="dev-file",executor=LocalExecutor()); o=v.bootstrap();v.import_github_key(o,"app-key",self.pem);v.put_github_job(o,"job",self.job)
             v.register(o,"agent");s=v.open_session(o,"agent","project",purpose="github.publish");t=s["session_token"]
             v.allow(o,s["session_id"],"job","github.publish")
             v.request(t,"job","github.publish","r1")
@@ -69,7 +70,7 @@ class GitHubTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             from pathlib import Path
             from vault.api import create_app
-            v=Vault(d);o=v.bootstrap();v.import_github_key(o,"app-key",self.pem);v.put_github_job(o,"job",self.job)
+            v=Vault(d,key_provider="dev-file",executor=LocalExecutor());o=v.bootstrap();v.import_github_key(o,"app-key",self.pem);v.put_github_job(o,"job",self.job)
             self.assertNotIn(self.pem,Path(v.db).read_bytes())
             v.register(o,"demo");s=v.open_session(o,"demo","demo")
             with self.assertRaises(VaultError):v.allow(o,s["session_id"],"job","github.publish")
@@ -84,7 +85,7 @@ class GitHubTests(unittest.TestCase):
         with self.assertRaises(PublicationUncertain):publish(self.job,self.pem,self.transport(uncertain=True))
     def test_remote_auth(self):
         with tempfile.TemporaryDirectory() as d:
-            v=Vault(d);o=v.bootstrap();v.put(o,"fake","SYNTHETIC");v.register(o,"agent");s=v.open_session(o,"agent","ctx");v.allow(o,s["session_id"],"fake","demo.verify")
+            v=Vault(d,key_provider="dev-file",executor=LocalExecutor());o=v.bootstrap();v.put(o,"fake","SYNTHETIC");v.register(o,"agent");s=v.open_session(o,"agent","ctx");v.allow(o,s["session_id"],"fake","demo.verify")
             with TestClient(create_remote(v,["testserver"])) as http:
                 self.assertEqual(http.post("/mcp",json={}).status_code,401)
                 h={"Authorization":"Bearer "+s["session_token"],"Accept":"application/json, text/event-stream","Content-Type":"application/json"}

@@ -71,7 +71,7 @@ def read(v,credential,page,request_id=None):
     result=None
     try:
         token=AESGCM(v.key).decrypt(key["nonce"],key["ciphertext"],("instagram-token-v1:"+role["ref"]).encode()).decode()
-        result=fetch_page(page,token)
+        result=v.executor.instagram(page,token)
         outcome="succeeded"
     except ProviderOffline:outcome="offline"
     except Exception:outcome="failed"

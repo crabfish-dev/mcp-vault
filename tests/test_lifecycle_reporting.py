@@ -1,3 +1,4 @@
+from vault.executor import LocalExecutor
 import tempfile,unittest,json
 from unittest.mock import patch
 from starlette.testclient import TestClient
@@ -14,7 +15,7 @@ from vault.proposals import configure,propose
 A="a"*40;ACCOUNT="12345";IG="67890";FAKE="SYNTHETIC_ADS_TOKEN_NOT_REAL";OTHER="SYNTHETIC_IG_TOKEN_NOT_REAL"
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
-        self.d=tempfile.TemporaryDirectory();self.v=Vault(self.d.name);self.o=self.v.bootstrap()
+        self.d=tempfile.TemporaryDirectory();self.v=Vault(self.d.name,key_provider="dev-file",executor=LocalExecutor());self.o=self.v.bootstrap()
         self.pem=rsa.generate_private_key(public_exponent=65537,key_size=2048).private_bytes(Encoding.PEM,PrivateFormat.PKCS8,NoEncryption())
         self.v.import_github_key(self.o,"key",self.pem)
         meta_ads.import_token(self.v,self.o,"ads",FAKE);instagram.import_token(self.v,self.o,"ig",OTHER)
