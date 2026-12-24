@@ -1,7 +1,7 @@
 # Current development checkpoint
 
-Updated: 2026-12-24 10:26 UTC  
-Verified code: [v0.9 source commit](https://github.com/crabfish-dev/mcp-vault/commit/b31b149f5fa1813fcf753b402bccf1c19249887c)  
+Updated: 2026-12-24 14:00 UTC  
+Verified code: [local MCP acceptance commit](https://github.com/crabfish-dev/mcp-vault/commit/0e05b8b8af365ee1167f76860d3cd227c8dbcdf9)  
 Development branch: main. The current acceptance patch follows the verified v0.9 baseline; inspect Git HEAD for its exact commit.
 
 ## Goal
@@ -15,6 +15,8 @@ One provider-neutral MCP service that lets an authorized agent act under scoped,
 
 - Follow-up acceptance: 42 tests passed on the Linux development host. Actual stdio MCP client and loopback HTTP broker used a mocked Cloudflare upstream. One allowed pending-zone read succeeded, wrong-zone and post-stop reads failed, synthetic role still worked, and full session revocation stopped all subsequent calls. No real upstream token or provider call. The same patch was synced to the Mac; 42 tests and synthetic demo also passed there.
 - Optional Cloudflare `paused` omission now returns `null` (unknown); explicit malformed values fail closed. No default to false.
+
+- Owner-selected active-zone comparison via existing authenticated CLI returned active/not paused. No DNS modification, no token enrollment and no Vault-mediated live provider call. Independent review brief prepared: [review packet](INDEPENDENT-REVIEW-PACKET.md).
 
 ## Next acceptance milestones
 1. Independent review of the code and credential handling against SECURITY-REVIEW.md; local MCP acceptance now passes on both platforms; independent reviewer still needed.
