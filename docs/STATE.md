@@ -1,7 +1,7 @@
 # Current development checkpoint
 
-Updated: 2026-12-24 14:52 UTC  
-Verified code: [remediation revision](https://github.com/crabfish-dev/mcp-vault/commit/741685b8049c68a7414adbe38f65ee8386bcfbb7)
+Updated: 2026-12-24 15:01 UTC  
+Verified code: [native disposable Keychain revision](https://github.com/crabfish-dev/mcp-vault/commit/bc5af350cabecfceb1c55ef81b5cf2ce883ec16a)
 Development branch: main. The current acceptance patch follows the verified v0.9 baseline; inspect Git HEAD for its exact commit.
 
 ## Goal
@@ -20,8 +20,10 @@ One provider-neutral MCP service that lets an authorized agent act under scoped,
 
 - Separate security review and remediation completed for targeted code findings; Linux 50/50 (author) and Mac 50/50 (separate reviewer), focused retest 8/8. Actual synthetic Keychain restart, stop, item deletion and running/startup denial verified. ACL and isolated lock test blocked by current keyring library ignoring explicit Keychain target. See [review results](INDEPENDENT-REVIEW-RESULTS.md). No live credential enrolled.
 
+- Native explicitly targeted **synthetic-only** Keychain mode passed 52/52 on Mac and Linux. Actual lock, unlock, restart denial and durable STOP validated on private disposable Keychain, default/search list unchanged. Provider imports/execution denied and temporary file removed. Distinct OS/process ACL isolation and production-capable backend remain unverified.
+
 ## Next acceptance milestones
-1. Complete explicit Keychain-targeting and isolated OS identity/ACL lock acceptance; independent targeted code retest passed, no production readiness or professional audit.
+1. Build and separately review a production-capable explicitly targeted credential store with dedicated trusted process/OS identity and ACL isolation. Synthetic-only lock acceptance passed; no production readiness or professional audit.
 2. Cloudflare: pending-zone and omitted-paused response fixtures now pass; after remaining gate clears, enroll short-lived Zone Read for exactly one disposable zone. Compare actual status with dashboard; stop the role and verify the next read is denied and the other role still works. Revoke test token separately. Pending zones do not require nameserver changes.
 3. GitHub: temporary app/key procedure and disposable initialized repo; create one harmless new branch/commit, confirm head, reject replay, revoke credentials. No default-branch change. App signing keys require explicit deletion; installation tokens expire separately.
 4. Meta/Instagram: scoped test assets, Page and professional-account follower reads, historical Ads metrics matched to Ads Manager; distinguish no report rows from zeros or failure. No ad spend or live publishing.
